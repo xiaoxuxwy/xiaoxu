@@ -1,0 +1,7 @@
+# Mounts the redact panel host half; the browser half is discovered through the
+# package's dsh.client manifest and ./client export.
+# Data lives in ~/.dsh/redact-panel/ (override with DSH_REDACT_DATA_DIR).
+# The redaction engine ships in engine/redact.py.
+- insert:
+    - id: redact
+      name: 'dsh-redact-panel'

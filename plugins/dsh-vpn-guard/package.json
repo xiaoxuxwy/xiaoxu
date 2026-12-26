@@ -1,0 +1,29 @@
+{
+  "name": "dsh-vpn-guard",
+  "version": "0.3.2",
+  "type": "module",
+  "description": "Watches the VPN exit on a chosen Wi-Fi and disconnects that Wi-Fi when the exit no longer matches the selected region, node, or exact IP. Auto-detects installed and running VPN software and Clash-compatible node APIs.",
+  "license": "MIT",
+  "keywords": ["dsh-plugin", "deepseek-harness", "vpn", "network-guard"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xiaoxuxwy/xiaoxu.git",
+    "directory": "plugins/dsh-vpn-guard"
+  },
+  "homepage": "https://github.com/xiaoxuxwy/xiaoxu/tree/main/plugins/dsh-vpn-guard",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "client.js", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg", "README.md", "LICENSE"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}

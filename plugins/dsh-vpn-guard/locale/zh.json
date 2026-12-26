@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "VPN 守卫",
+    "description": "盯住你选的 Wi-Fi，按所选方式守卫出口：地区守卫（在该地区内即可）/ 详细节点守卫（锁定所选节点）/ 精确出口 IP。自动侦测 VPN 软件的节点接口（Clash/mihomo/sing-box 兼容 API，不绑定 Clash Verge），可开关、改间隔、选 Wi-Fi、切节点、重新侦测、立即体检、重新上岗、看日志。",
+    "detail": "docs/DETAIL.md"
+  }
+}

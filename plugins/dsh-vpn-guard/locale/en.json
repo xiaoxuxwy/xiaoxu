@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "VPN guard",
+    "description": "Watches the Wi-Fi you choose and guards the exit: region guard (any IP in the region), detailed node guard (locks the selected node), and an optional exact egress IP. Auto-detects the VPN software's node API (Clash/mihomo/sing-box compatible API, not tied to Clash Verge). Sidebar page: on/off, interval, Wi-Fi picker, node switcher, re-detect, check-only probe, rearm and log.",
+    "detail": "docs/DETAIL.md"
+  }
+}

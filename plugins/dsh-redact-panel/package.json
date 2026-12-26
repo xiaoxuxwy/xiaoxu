@@ -1,0 +1,36 @@
+{
+  "name": "dsh-redact-panel",
+  "version": "0.2.0",
+  "description": "Local document redaction panel for DeepSeek Harness: toggle the redactor, list pending and already-redacted files, manage custom terms, and run batch masking for docx/xlsx/pdf/txt without sending content anywhere.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": ["dsh-plugin", "deepseek-harness", "redaction", "privacy", "local"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xiaoxuxwy/xiaoxu.git",
+    "directory": "plugins/dsh-redact-panel"
+  },
+  "homepage": "https://github.com/xiaoxuxwy/xiaoxu/tree/main/plugins/dsh-redact-panel",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib/", "engine/", "cordis.patch.yml", "README.md", "LICENSE", "requirements.txt"],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  }
+}

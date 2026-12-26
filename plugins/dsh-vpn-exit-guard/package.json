@@ -1,5 +1,5 @@
 {
-  "name": "dsh-vpn-guard",
+  "name": "dsh-vpn-exit-guard",
   "version": "0.3.2",
   "type": "module",
   "description": "Watches the VPN exit on a chosen Wi-Fi and disconnects that Wi-Fi when the exit no longer matches the selected region, node, or exact IP. Auto-detects installed and running VPN software and Clash-compatible node APIs.",
@@ -8,9 +8,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/xiaoxuxwy/xiaoxu.git",
-    "directory": "plugins/dsh-vpn-guard"
+    "directory": "plugins/dsh-vpn-exit-guard"
   },
-  "homepage": "https://github.com/xiaoxuxwy/xiaoxu/tree/main/plugins/dsh-vpn-guard",
+  "homepage": "https://github.com/xiaoxuxwy/xiaoxu/tree/main/plugins/dsh-vpn-exit-guard",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

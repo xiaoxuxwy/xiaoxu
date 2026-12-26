@@ -4,7 +4,7 @@ Small, local-first plugins for DeepSeek Harness (DSH). Each plugin is a self-con
 
 ## Plugins
 
-### [dsh-vpn-guard](plugins/dsh-vpn-guard)
+### [dsh-vpn-exit-guard](plugins/dsh-vpn-exit-guard)
 
 Watches the VPN exit on a chosen Wi-Fi network and disconnects that Wi-Fi when the exit stops matching the requirement (region, detailed node, or exact egress IP). Auto-detects installed VPN software, running VPN signs, and Clash-compatible node APIs. It never switches nodes or VPN software by itself.
 
@@ -14,7 +14,7 @@ Local document redaction sidebar panel: on/off switch, pending/redacted lists, c
 
 ## Install (from this monorepo)
 
-Copy the plugin subfolder locally and use `plugin_manager install_bundle target=<folder>`, or install from the subdirectory with DSH's plugin manager (`github:xiaoxuxwy/xiaoxuxu/plugins/dsh-vpn-guard`, `github:xiaoxuxwy/xiaoxuxu/plugins/dsh-redact-panel`).
+Copy the plugin subfolder locally and use `plugin_manager install_bundle target=<folder>`, or install from the subdirectory with DSH's plugin manager (`github:xiaoxuxwy/xiaoxuxu/plugins/dsh-vpn-exit-guard`, `github:xiaoxuxwy/xiaoxuxu/plugins/dsh-redact-panel`).
 
 ## License
 

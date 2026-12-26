@@ -1,7 +1,7 @@
-// dsh-vpn-guard · Host half (v0.3)
+// dsh-vpn-exit-guard · Host half (v0.3)
 // 通用版：状态与日志放在 ~/.dsh/vpn-guard；VPN 迹象/节点接口在启动时自动侦测
 // （支持 Clash/mihomo/sing-box 的 Clash 兼容 API：命名管道、配置里的 external-controller、常见本地端口）。
-// 设置页接口（同源，经 DSH webServer）：/api/dsh-vpn-guard
+// 设置页接口（同源，经 DSH webServer）：/api/dsh-vpn-exit-guard
 //   GET  /                 → 状态 + 日志 + 可选项 + 自动侦测到的 VPN/节点
 //   POST /settings         → { enabled?, intervalMinutes?, ssid?, mode?, exactIp? }
 //   POST /check            → 立即体检（只看，不断网）
@@ -23,7 +23,7 @@ export const inject = ['webServer']
 const DATA_DIR = path.join(os.homedir(), '.dsh', 'vpn-guard')
 const STATE_FILE = path.join(DATA_DIR, 'state.json')
 const LOG_FILE = path.join(DATA_DIR, 'guard.log')
-const ROUTE = '/api/dsh-vpn-guard'
+const ROUTE = '/api/dsh-vpn-exit-guard'
 const IS_WIN = process.platform === 'win32'
 const IS_MAC = process.platform === 'darwin'
 const APPDATA = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming')
@@ -231,7 +231,7 @@ function httpsGetText(url, timeoutMs = 12000) {
     let settled = false
     const done = (v) => { if (settled) return; settled = true; resolve(v) }
     try {
-      const req = https.get(url, { headers: { 'user-agent': 'dsh-vpn-guard/1.0', accept: 'application/json,text/plain,*/*' } }, (res) => {
+      const req = https.get(url, { headers: { 'user-agent': 'dsh-vpn-exit-guard/1.0', accept: 'application/json,text/plain,*/*' } }, (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume()
           httpsGetText(new URL(res.headers.location, url).toString(), timeoutMs).then(done)
@@ -268,7 +268,7 @@ function httpsViaProxy(proxy, targetUrl, timeoutMs = 10000) {
       const req = https.request({
         host: u.hostname, path: u.pathname + (u.search || ''), method: 'GET', agent: false,
         createConnection: () => tlsSock,
-        headers: { Host: u.hostname, 'user-agent': 'dsh-vpn-guard/1.0', accept: 'application/json,text/plain,*/*' },
+        headers: { Host: u.hostname, 'user-agent': 'dsh-vpn-exit-guard/1.0', accept: 'application/json,text/plain,*/*' },
       }, (r) => {
         let data = ''
         r.setEncoding('utf8')

@@ -1,0 +1,5 @@
+# dsh-vpn-exit-guard bundle patch.
+# One host row: an in-process guard timer + same-origin settings API at /api/dsh-vpn-exit-guard.
+- insert:
+    - id: vpn-guard
+      name: dsh-vpn-exit-guard

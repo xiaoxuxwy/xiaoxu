@@ -1,4 +1,4 @@
-# dsh-vpn-guard
+# dsh-vpn-exit-guard
 
 A DeepSeek Harness plugin that watches the VPN exit on a chosen Wi-Fi network and cuts that Wi-Fi when the exit stops matching the requirement. It does not switch nodes or VPN software by itself.
 
@@ -29,14 +29,14 @@ A DeepSeek Harness plugin that watches the VPN exit on a chosen Wi-Fi network an
 From a local copy of this folder:
 
 ```
-plugin_manager install_bundle target=<path-to-dsh-vpn-guard>
+plugin_manager install_bundle target=<path-to-dsh-vpn-exit-guard>
 plugin_manager set_plugin target="include:vpn-guard" enabled=true
 ```
 
 Or, in a profile that supports npm/pnpm plugin installs, from this repository's subdirectory (monorepo package):
 
 ```
-dsh plugin add github:xiaoxuxwy/xiaoxu/plugins/dsh-vpn-guard
+dsh plugin add github:xiaoxuxwy/xiaoxu/plugins/dsh-vpn-exit-guard
 ```
 
 After enabling, open "VPN 守卫" in the sidebar. Pick the Wi-Fi, choose a guard mode and region/node (or leave exact IP empty), run "Check now" to confirm the facts, then enable the guard.

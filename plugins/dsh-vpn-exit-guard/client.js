@@ -1,7 +1,7 @@
-// dsh-vpn-guard · Client half
+// dsh-vpn-exit-guard · Client half
 // 左侧插件栏入口「VPN 守卫」+ 一整页后台设置：开关、巡逻间隔、立即体检、重新上岗、日志。
 window.__ModuleLoader__.load({
-  id: 'dsh-vpn-guard',
+  id: 'dsh-vpn-exit-guard',
   factory: function (require) {
     var React = require('react')
     var h = React.createElement
@@ -9,7 +9,7 @@ window.__ModuleLoader__.load({
     var useEffect = React.useEffect
     var useRef = React.useRef
 
-    var API = '/api/dsh-vpn-guard'
+    var API = '/api/dsh-vpn-exit-guard'
     var REGIONS = [['HK', '香港'], ['US', '美国'], ['TW', '台湾'], ['JP', '日本']]
 
     var CSS = `

@@ -1,0 +1,14 @@
+# dsh-xu-core — Python 运行依赖
+#
+# 仅用 Python 标准库（stdlib only），无第三方 pip 依赖。
+# 本文件全是注释：无需 pip install；`pip install -r requirements.txt` 不会安装任何包。
+#
+# 已按 tools 下 6 个脚本（mind.py / social_shield.py / snapshot_memory.py /
+# health_check.py / deferred.py / now.py）的 import 逐行核对，用到的标准库：
+#   argparse   collections   datetime   glob   importlib.util   io
+#   json       os            random     re     shutil           string
+#   subprocess sys           time       zipfile
+# 说明：health_check.py 里的 `import deferred as _deferred` 是 tools 目录内的本地模块
+# （deferred.py），不是第三方包；脚本与 py.cmd 收进包 scripts\ 后以包内实际 import 为准。
+#
+# Python 解释器由 py.cmd 按顺序解析：XU_CORE_PYTHON > DSH_PYTHON > DSH 自带 Python runtime > PATH 上的 python。

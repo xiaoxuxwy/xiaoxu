@@ -1,0 +1,64 @@
+{
+  "name": "dsh-xu-core",
+  "version": "0.4.0",
+  "description": "Local-first persistent memory, affect/neuromodulator state, rule injection, self-check, optional wake scheduling, and guard panel for single-user desktop DSH.",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "local-first",
+    "agent-memory",
+    "long-term-memory",
+    "cognitive-core",
+    "emotion",
+    "neuromodulation",
+    "guard-panel"
+  ],
+  "homepage": "https://github.com/xiaoxuxwy/xiaoxu/tree/main/plugins/dsh-xu-core#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xiaoxuxwy/xiaoxu.git",
+    "directory": "plugins/dsh-xu-core"
+  },
+  "bugs": {
+    "url": "https://github.com/xiaoxuxwy/xiaoxu/issues"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./modules/*": "./modules/*/lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "CREDENTIALS.md",
+    "requirements.txt",
+    "cordis.patch.yml",
+    "cordis.patch.yml.template",
+    "lib",
+    "modules",
+    "scripts",
+    "docs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=20",
+    "dsh": "^0.3.0-rc.2"
+  },
+  "license": "MIT"
+}

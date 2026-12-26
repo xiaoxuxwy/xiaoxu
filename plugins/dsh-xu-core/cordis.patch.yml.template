@@ -1,0 +1,33 @@
+# 恢复用模板：{{TOKEN_*}} 占位符由本人回填，凭据不进包
+# dsh-xu-core bundle patch template (Phase 1b, A+ 12 rows).
+# 与包内 cordis.patch.yml 同构（根行 xu-core + 10 个 active 子行 + delivery-gate disabled）。
+# 12 行本身与环境无关、不含任何凭据；若日后在这里加带 token / 端口 / 路径的配置，
+# 一律写成 {{TOKEN_...}} / {{...}} 占位符，由本人在恢复时回填，模板与恢复包不存真值。
+# Row order = the real activation order before the merge (root row first).
+# delivery-gate is shipped disabled (inactive today; stays inactive in Phase 1).
+- insert:
+    - id: xu-core
+      name: 'dsh-xu-core'
+    - id: cerebrum
+      name: 'dsh-xu-core/modules/cerebrum'
+    - id: ctx-gauge
+      name: 'dsh-xu-core/modules/ctx-gauge'
+    - id: think-skeleton
+      name: 'dsh-xu-core/modules/think-skeleton'
+    - id: hoursnap
+      name: 'dsh-xu-core/modules/hoursnap'
+    - id: health
+      name: 'dsh-xu-core/modules/health'
+    - id: everyturn
+      name: 'dsh-xu-core/modules/everyturn'
+    - id: wake
+      name: 'dsh-xu-core/modules/wake'
+    - id: clock
+      name: 'dsh-xu-core/modules/clock'
+    - id: scale
+      name: 'dsh-xu-core/modules/scale'
+    - id: shield
+      name: 'dsh-xu-core/modules/shield'
+    - id: delivery-gate
+      name: 'dsh-xu-core/modules/delivery-gate'
+      disabled: true

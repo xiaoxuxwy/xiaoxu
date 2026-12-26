@@ -4,6 +4,12 @@ Small, local-first plugins for DeepSeek Harness (DSH). Each plugin is a self-con
 
 ## Plugins
 
+### [dsh-xu-core](plugins/dsh-xu-core)
+
+Local-first cognitive core bundle for single-user desktop DSH: persistent memory, affect/neuromodulator state, rule injection, system self-check, optional wake scheduling, external-channel guard, and a unified five-tab panel. All memory data is stored locally as plain text; automatic wake and guard are off by default.
+
+Install from npm with `dsh plugin add dsh-xu-core`, or install the subfolder under `plugins/dsh-xu-core`.
+
 ### [dsh-vpn-exit-guard](plugins/dsh-vpn-exit-guard)
 
 Watches the VPN exit on a chosen Wi-Fi network and disconnects that Wi-Fi when the exit stops matching the requirement (region, detailed node, or exact egress IP). Auto-detects installed VPN software, running VPN signs, and Clash-compatible node APIs. It never switches nodes or VPN software by itself.

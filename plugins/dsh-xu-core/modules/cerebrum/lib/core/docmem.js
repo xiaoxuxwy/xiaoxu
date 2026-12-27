@@ -44,7 +44,11 @@ function walk(dir, out = []) {
   for (const f of entries) {
     const p = path.join(dir, f)
     let st
-    try { st = fs.statSync(p) } catch { continue }
+    // lstat (not stat): never follow symlinks/junctions. Following them lets a
+    // link recurse back into an ancestor (loop) or reach a denied directory
+    // through a path that looks like it is inside the wiki.
+    try { st = fs.lstatSync(p) } catch { continue }
+    if (st.isSymbolicLink()) continue
     if (st.isDirectory()) {
       if (DENY_DIRS.has(f.toLowerCase()) || DENY_DIRS.has(f)) continue // 黑名单目录不下探
       walk(p, out)

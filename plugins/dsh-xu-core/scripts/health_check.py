@@ -26,6 +26,13 @@ import shutil
 import sys
 import time
 
+# Windows GBK 终端/管道下直接运行（无 -X utf8 / PYTHONUTF8）也不因 Emoji 抛 UnicodeEncodeError。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 
 def _default_root():
     v = os.environ.get("XU_CORE_HOME", "").strip()
@@ -63,6 +70,31 @@ def newest(pattern):
     return max(files, key=os.path.getmtime)
 
 
+def _store_state():
+    """显式 XU 根下的 store 解析（与 cerebrum/config.js 同规则）；未设 XU_CORE_HOME 返回 None。
+
+    XU_CORE_HOME / XU_CORE_STORE 都先 strip（与 ROOT 的 _default_root 一致）。
+    多 store 且未指定 XU_CORE_STORE 时 conflict=True（不得静默当成空库）。
+    """
+    xu = (os.environ.get("XU_CORE_HOME") or "").strip()
+    if not xu:
+        return None
+    base = os.path.join(xu, "memory", "cerebrum")
+    store = (os.environ.get("XU_CORE_STORE") or "").strip()
+    names = []
+    if not store:
+        try:
+            names = sorted(d for d in os.listdir(base) if os.path.isfile(os.path.join(base, d, "episodes.jsonl")))
+        except Exception:
+            names = []
+    return {
+        "base": base,
+        "store": store if store else (names[0] if len(names) == 1 else ""),
+        "names": names,
+        "conflict": (not store and len(names) > 1),
+    }
+
+
 def eps_glob():
     """episodes.jsonl 在哪：读 $DSH_HOME/cerebrum/config.json 的 dataDir。
 
@@ -72,19 +104,13 @@ def eps_glob():
     绝不回退去读 DSH_HOME/cerebrum/config.json。不设 XU 时保留原逻辑。
     """
     # Phase 1b: when XU_CORE_HOME is explicit, the store lives under ROOT (same rule as cerebrum/config.js).
-    xu = os.environ.get("XU_CORE_HOME")
-    if xu:
-        base = os.path.join(xu, "memory", "cerebrum")
-        store = os.environ.get("XU_CORE_STORE") or ""
-        try:
-            names = [d for d in os.listdir(base) if os.path.isfile(os.path.join(base, d, "episodes.jsonl"))]
-        except Exception:
-            names = []
-        if not store and len(names) == 1:
-            store = names[0]
-        if store:
-            return os.path.join(base, store, "episodes.jsonl")
-        # Phase 2.5: explicit XU_CORE_HOME with no recognizable store → never look at DSH_HOME config.json.
+    st = _store_state()
+    if st is not None:
+        base = st["base"]
+        if st["store"]:
+            return os.path.join(base, st["store"], "episodes.jsonl")
+        # Phase 2.5: explicit XU_CORE_HOME with no recognizable store (or multiple stores → conflict)
+        # → never look at DSH_HOME config.json.
         return os.path.join(base, "_missing-key", "episodes.jsonl")
     cfg = os.path.join(DSH_HOME, "cerebrum", "config.json")
     try:
@@ -168,7 +194,12 @@ def check():
     # 4 情节写入（2026-11-16 加强：不只看多久没写，还要看“期间有没有在聊”）
     eps = newest(eps_glob())
     a = age(eps) if eps else None
-    if a is None:
+    st = _store_state()
+    if st is not None and st["conflict"]:
+        rows.append(("bad", "情节写入",
+                     "多 store 冲突：%s 下 %d 个 store 都含 episodes.jsonl（%s）——请设 XU_CORE_STORE 指定一个"
+                     % (st["base"], len(st["names"]), "、".join(st["names"]))))
+    elif a is None:
         rows.append(("ok", "情节写入", "尚未初始化（暂无 episodes.jsonl）"))
     elif os.path.getsize(eps) == 0:
         rows.append(("ok", "情节写入", "尚未初始化（episodes.jsonl 为 0 字节，首次对话后写入）"))

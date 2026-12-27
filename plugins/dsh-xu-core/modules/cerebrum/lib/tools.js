@@ -52,7 +52,7 @@ const define = (definition) => {
       validate(parameters, args ?? {})
       // 会话准入：记忆属于主工作区，独立岗位 bot 会话不给读。
       // 判据是这个会话的 cwd —— 只有 WORKSPACE_ROOT 底下的非 bot 会话才算主工作区。
-      // 拿不到 cwd 就放行（保守：宁可漏一次，不可误伤主工作区正在用的会话）。
+      // B20：拿不到 cwd 就拒绝（fail-closed）——不能因为宿主字段缺失就绕开工作区准入。
       const gate = ownerGate(exec)
       if (!gate.ok) {
         console.error(`[cerebrum] 拒绝非主工作区会话调用 ${definition.name}（cwd=${gate.cwd}）`)
@@ -71,7 +71,7 @@ const ownerGate = (exec) => {
   } catch {
     cwd = ''
   }
-  if (typeof cwd !== 'string' || !cwd.trim()) return { ok: true, cwd: '(未知·放行)' }
+  if (typeof cwd !== 'string' || !cwd.trim()) return { ok: false, cwd: '(未知·拒绝)' }
   const norm = normalizePath(cwd)
   const root = normalizePath(WORKSPACE_ROOT)
   const bots = root + '\\bots'
@@ -105,7 +105,8 @@ const ago = (at, now = Date.now()) => {
 }
 
 // 工作区根：service.config.cwd 才是宿主给的工作区（process.cwd() 常是应用目录）
-let docMem = null
+// B20：按 root 缓存，多个 service（不同 docsRoot）各自持有一份，不再模块级单例串库。
+const docMems = new Map()
 
 /**
  * 找 docMem 的根目录。坑（2026-11-08）：
@@ -113,14 +114,16 @@ let docMem = null
  * 所以必须先 realpath 解开 junction，再按候选逐个试。
  */
 const getDocMem = (service) => {
+  // 2026-11-22 修：优先用配置里的 docsRoot（~/.dsh/cerebrum/config.json）；
+  // 同进程里可能有两份实例、cwd 各不相同，靠 cwd 会把文档根指错。
+  const root = (service?.config && service.config.docsRoot)
+    || (service?.config && service.config.cwd)
+    || service?.dir
+    || process.cwd()
+  let docMem = docMems.get(root)
   if (!docMem) {
-    // 2026-11-22 修：优先用配置里的 docsRoot（~/.dsh/cerebrum/config.json）；
-    // 同进程里可能有两份实例、cwd 各不相同，靠 cwd 会把文档根指错。
-    const root = (service?.config && service.config.docsRoot)
-      || (service?.config && service.config.cwd)
-      || service?.dir
-      || process.cwd()
     docMem = createDocMem({ root })
+    docMems.set(root, docMem)
   }
   return docMem
 }

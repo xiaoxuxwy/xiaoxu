@@ -369,6 +369,29 @@ function findStore(home) {
   return { store: cands[0], dir: path.join(base, cands[0]), from: '自动识别唯一含 episodes.jsonl 的子目录' }
 }
 
+// NO_STORE 时检查 memory/cerebrum 下是否还残存非空文件（任一 store 的核心文件）：
+// 只要存在，就不是干净空库，不能按「全新空库」放行；真正的空目录 / 0 字节文件不受影响。
+function residualCerebrumFiles(home) {
+  const base = path.join(home, 'memory', 'cerebrum')
+  const out = []
+  if (!isDir(base)) return out
+  const walk = (dir, depth) => {
+    let entries
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const ent of entries) {
+      if (ent.name.includes('.corrupt-')) continue // integrity 已单独报 fail
+      const full = path.join(dir, ent.name)
+      if (ent.isFile()) {
+        if (sizeOf(full) > 0) out.push(path.relative(base, full).split(path.sep).join('/'))
+      } else if (ent.isDirectory() && depth < 3) {
+        walk(full, depth + 1)
+      }
+    }
+  }
+  walk(base, 0)
+  return out.sort()
+}
+
 function checkData(home, opts = {}) {
   const allowEmpty = !!opts.allowEmpty
   if (!isDir(home)) {
@@ -398,7 +421,12 @@ function checkData(home, opts = {}) {
   }
 
   const s = findStore(home)
-  const isCleanNoStore = integrity.ok && s.error && (s.code === 'NO_BASE' || s.code === 'NO_STORE' || (allowEmpty && s.code === 'EXPLICIT_MISSING'))
+  const residual = s.code === 'NO_STORE' ? residualCerebrumFiles(home) : []
+  const isCleanNoStore = integrity.ok && s.error && (
+    s.code === 'NO_BASE' ||
+    (s.code === 'NO_STORE' && residual.length === 0) ||
+    (allowEmpty && s.code === 'EXPLICIT_MISSING')
+  )
   let isEmptyStore = isCleanNoStore
 
   if (s.error) {
@@ -406,7 +434,10 @@ function checkData(home, opts = {}) {
       warn('cerebrum store', '全新空库：尚未创建 cerebrum store（首次运行宿主后将自动初始化）')
       warn('episodes.jsonl', '全新空库：episodes.jsonl 尚未写入（首次对话后生成）')
     } else {
-      fail('cerebrum store', s.error)
+      const tail = s.code === 'NO_STORE' && residual.length
+        ? '；但 memory/cerebrum 下残存非空文件 ' + residual.length + ' 个（' + residual.slice(0, 3).join(', ') + (residual.length > 3 ? ' …' : '') + '）——不是干净空库，拒绝按全新空库放行'
+        : ''
+      fail('cerebrum store', s.error + tail)
       fail('episodes.jsonl', '因 store 未识别，无法检查')
     }
   } else {

@@ -24,14 +24,48 @@ window.__ModuleLoader__.load({
     var createElement = react.createElement
 
     var PORTS = Array.from({ length: 10 }, function (_, i) { return 18734 + i })
+    var XU_API_TIMEOUT_MS = 4000
     var __xuPorts = function () { return Array.isArray(window.__XU_CEREBRUM_PORTS__) ? window.__XU_CEREBRUM_PORTS__ : [] }
+    // D33: host 默认回环；需要时可通过 window.__XU_CEREBRUM_HOST__ 覆写。
+    var __xuApiHost = function () {
+      try { if (window.__XU_CEREBRUM_HOST__) return String(window.__XU_CEREBRUM_HOST__) } catch (err) {}
+      return '127.0.0.1'
+    }
+    var __xuApiBase = function (port) { return 'http://' + __xuApiHost() + ':' + port }
     var __xuPortsPromise = null
-    var __xuEnsurePorts = function () {
+    // P0-05: 只缓存非空成功结果；失败/空数组/超时都把槽位清回 null，下次调用（或 force=true）重拉。
+    // 请求带 AbortController 超时，且永不 reject（失败 resolve []），调用方不会卡死。
+    var __xuEnsurePorts = function (force) {
+      if (force) __xuPortsPromise = null
       if (!__xuPortsPromise) {
-        __xuPortsPromise = fetch('/api/xu-core/config', { credentials: 'same-origin' })
-          .then(function (r) { return r.ok ? r.json() : null })
-          .then(function (j) { window.__XU_CEREBRUM_PORTS__ = j && Array.isArray(j.cerebrumApiPorts) ? j.cerebrumApiPorts : []; return window.__XU_CEREBRUM_PORTS__ })
+        var ctl = typeof AbortController === 'function' ? new AbortController() : null
+        var timer = ctl ? setTimeout(function () { try { ctl.abort() } catch (err) {} }, XU_API_TIMEOUT_MS) : null
+        var clearTimer = function () { if (timer) { clearTimeout(timer); timer = null } }
+        var opts = { credentials: 'same-origin' }
+        if (ctl) opts.signal = ctl.signal
+        var raw = null
+        try {
+          raw = fetch('/api/xu-core/config', opts)
+        } catch (err) {
+          clearTimer()
+          window.__XU_CEREBRUM_PORTS__ = []
+          return Promise.resolve([])
+        }
+        var p = raw
+          .then(function (r) { if (!r.ok) throw new Error('config HTTP ' + r.status); return r.json() })
+          .then(function (j) {
+            return j && Array.isArray(j.cerebrumApiPorts)
+              ? j.cerebrumApiPorts.map(Number).filter(function (n) { return Number.isInteger(n) && n > 0 && n < 65536 })
+              : []
+          })
+          .then(function (list) { window.__XU_CEREBRUM_PORTS__ = list; return list })
           .catch(function () { window.__XU_CEREBRUM_PORTS__ = []; return [] })
+          .then(function (list) {
+            clearTimer()
+            if (!list.length && __xuPortsPromise === p) __xuPortsPromise = null
+            return list
+          })
+        __xuPortsPromise = p
       }
       return __xuPortsPromise
     }
@@ -40,26 +74,47 @@ window.__ModuleLoader__.load({
 
     // Probe the standard port first; if another app owns it, walk the range.
     // Optional shared secret: set `config.api.token` and `localStorage['cerebrum.token']`.
-    var get = function (path) {
-      return __xuEnsurePorts().then(function () {
-      var token = null
-      try {
-        token = localStorage.getItem('cerebrum.token')
-      } catch (err) {}
-      var init = token ? { headers: { 'x-cerebrum-token': token } } : undefined
-      var attempt = function (index) {
-        return fetch('http://127.0.0.1:' + __xuPorts()[index] + path, init)
-          .then(function (r) {
-            if (!r.ok) return null
-            activePort = index
-            return r.json()
-          })
-          .catch(function () {
-            if (index + 1 < __xuPorts().length) return attempt(index + 1)
-            return null
-          })
-      }
-      return __xuPorts().length ? attempt(Math.min(activePort, __xuPorts().length - 1)) : null
+    // D32/D33: 从上次成功的 activePort 起环形走完所有端口——非 2xx 也换下一个口，
+    // 走完一圈回到前置端口重探（不回探的旧逻辑会让换端口的服务永久失联）；每个请求带超时。
+    var get = function (path, force) {
+      return __xuEnsurePorts(force).then(function () {
+        var token = null
+        try {
+          token = localStorage.getItem('cerebrum.token')
+        } catch (err) {}
+        var ports = __xuPorts()
+        if (!ports.length) return null
+        var start = Math.min(Math.max(0, activePort), ports.length - 1)
+        var attempt = function (offset) {
+          var index = (start + offset) % ports.length
+          var ctl = typeof AbortController === 'function' ? new AbortController() : null
+          var timer = ctl ? setTimeout(function () { try { ctl.abort() } catch (err) {} }, XU_API_TIMEOUT_MS) : null
+          var clearTimer = function () { if (timer) { clearTimeout(timer); timer = null } }
+          var init = {}
+          if (token) init.headers = { 'x-cerebrum-token': token }
+          if (ctl) init.signal = ctl.signal
+          var req = null
+          try {
+            req = fetch(__xuApiBase(ports[index]) + path, init)
+          } catch (err) {
+            req = Promise.reject(err)
+          }
+          return req
+            .then(function (r) {
+              if (!r.ok) return null
+              return r.json().catch(function () { return null }).then(function (j) {
+                if (j != null) activePort = index
+                return j
+              })
+            })
+            .catch(function () { return null })
+            .then(function (data) {
+              clearTimer()
+              if (data != null) return data
+              return offset + 1 < ports.length ? attempt(offset + 1) : null
+            })
+        }
+        return attempt(0)
       })
     }
 
@@ -98,7 +153,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-        row=function(label,children,hint,stacked){return stacked?createElement('div',{style:{padding:'5px 0'}},createElement('div',{style:{color:'var(--dsw-alias-label-secondary)',fontSize:'11px',marginBottom:'2px',cursor:hint?'help':'default'},title:hint||''},label),createElement('div',{style:{paddingLeft:'2px',wordBreak:'break-word'}},children)):createElement('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'10px',padding:'3px 0'}},createElement('span',{style:{color:'var(--dsw-alias-label-secondary)',flexShrink:0,cursor:hint?'help':'default'},title:hint||''},label),createElement('span',{style:{textAlign:'right',minWidth:0}},children))}
+        var row=function(label,children,hint,stacked){return stacked?createElement('div',{style:{padding:'5px 0'}},createElement('div',{style:{color:'var(--dsw-alias-label-secondary)',fontSize:'11px',marginBottom:'2px',cursor:hint?'help':'default'},title:hint||''},label),createElement('div',{style:{paddingLeft:'2px',wordBreak:'break-word'}},children)):createElement('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'10px',padding:'3px 0'}},createElement('span',{style:{color:'var(--dsw-alias-label-secondary)',flexShrink:0,cursor:hint?'help':'default'},title:hint||''},label),createElement('span',{style:{textAlign:'right',minWidth:0}},children))}
 
     // Phase 2 UI: 5px rounded thin bar (replaces block glyphs). opts.tick draws a danger tick (5-HT 0.45).
     bar = function (label, value, opts) {
@@ -188,6 +243,21 @@ window.__ModuleLoader__.load({
       var [searching, setSearching] = useState(false)
       var panelRef = useRef(null)
       var dragRef = useRef(null)
+      var dragCleanupRef = useRef(null)
+      var aliveRef = useRef(true)
+      var searchSeqRef = useRef(0)
+
+      // D39/D37: 卸载时摘掉进行中的拖拽 window 监听器，并标记已卸载（晚到的响应不再 setState）。
+      useEffect(function () {
+        aliveRef.current = true
+        return function () {
+          aliveRef.current = false
+          if (dragCleanupRef.current) {
+            try { dragCleanupRef.current() } catch (err) {}
+            dragCleanupRef.current = null
+          }
+        }
+      }, [])
 
       useEffect(function () {
         var alive = true
@@ -274,6 +344,11 @@ window.__ModuleLoader__.load({
         var rect = event.currentTarget.getBoundingClientRect()
         var start = { mx: event.clientX, my: event.clientY, x: rect.left, y: rect.top, moved: 0 }
         var latest = null
+        var cleanup = function () {
+          window.removeEventListener('mousemove', move)
+          window.removeEventListener('mouseup', up)
+          if (dragCleanupRef.current === cleanup) dragCleanupRef.current = null
+        }
         var move = function (ev) {
           var dx = ev.clientX - start.mx
           var dy = ev.clientY - start.my
@@ -285,8 +360,7 @@ window.__ModuleLoader__.load({
           setMiniPos(latest)
         }
         var up = function () {
-          window.removeEventListener('mousemove', move)
-          window.removeEventListener('mouseup', up)
+          cleanup()
           if (latest) {
             try {
               localStorage.setItem('cerebrum.miniPos', JSON.stringify(latest))
@@ -294,6 +368,8 @@ window.__ModuleLoader__.load({
           }
           if (start.moved < 4) restoreChip()
         }
+        if (dragCleanupRef.current) { try { dragCleanupRef.current() } catch (err) {} }
+        dragCleanupRef.current = cleanup
         window.addEventListener('mousemove', move)
         window.addEventListener('mouseup', up)
         event.preventDefault()
@@ -355,7 +431,8 @@ window.__ModuleLoader__.load({
           var probedPorts = __xuPorts()
           var retryConnect = function () {
             var qs = sessionId ? '?session=' + encodeURIComponent(sessionId) : ''
-            get('/state' + qs).then(function (data) {
+            // P0-05: 「重新连接」强制重拉 config（force=true），不再复用失败缓存
+            get('/state' + qs, true).then(function (data) {
               if (data) setState(data)
             })
           }
@@ -405,19 +482,25 @@ window.__ModuleLoader__.load({
         var rect = panelRef.current ? panelRef.current.getBoundingClientRect() : { left: 0, top: 0 }
         dragRef.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top }
         var latest = null
+        var cleanup = function () {
+          window.removeEventListener('mousemove', move)
+          window.removeEventListener('mouseup', up)
+          if (dragCleanupRef.current === cleanup) dragCleanupRef.current = null
+        }
         var move = function (ev) {
           latest = { x: Math.max(8, ev.clientX - dragRef.current.dx), y: Math.max(8, ev.clientY - dragRef.current.dy) }
           setPos(latest)
         }
         var up = function () {
-          window.removeEventListener('mousemove', move)
-          window.removeEventListener('mouseup', up)
+          cleanup()
           if (latest) {
             try {
               localStorage.setItem('cerebrum.pos', JSON.stringify(latest))
             } catch (err) {}
           }
         }
+        if (dragCleanupRef.current) { try { dragCleanupRef.current() } catch (err) {} }
+        dragCleanupRef.current = cleanup
         window.addEventListener('mousemove', move)
         window.addEventListener('mouseup', up)
         event.preventDefault()
@@ -467,7 +550,7 @@ window.__ModuleLoader__.load({
         boxShadow: '0 8px 32px rgba(0,0,0,.5)',
       })
 
-      var traits = state.personality ? state.personality.traits : {}
+      var traits = (state.personality && state.personality.traits) || {}
       var neuro = state.neuromods || {}
       var headerStyle = {
         display: 'flex',
@@ -497,15 +580,17 @@ window.__ModuleLoader__.load({
       var refreshState = function () {
         var qs = sessionId ? '?session=' + encodeURIComponent(sessionId) : ''
         get('/state' + qs).then(function (data) {
-          if (data) setState(data)
+          if (data && aliveRef.current) setState(data)
         })
       }
       // 2026-12-12：记忆检索（指针式，纯本地）
       var doSearch = function () {
         var q = String(searchQ || '').trim()
         if (!q) return
+        var seq = ++searchSeqRef.current
         setSearching(true)
         get('/search?q=' + encodeURIComponent(q)).then(function (data) {
+          if (seq !== searchSeqRef.current || !aliveRef.current) return
           setSearching(false)
           if (data && Array.isArray(data.rows)) setSearchRows(data.rows)
         })
@@ -535,8 +620,8 @@ window.__ModuleLoader__.load({
           createElement('div', { style: S.h1 }, '我是谁'),
           r('人格', createElement('span', null, state.personality ? state.personality.label : '—')),
           r('五因素', createElement('span', null,
-            'O ' + traits.openness + ' · C ' + traits.conscientiousness + ' · E ' + traits.extraversion
-            + ' · A ' + traits.agreeableness + ' · N ' + traits.neuroticism)),
+            'O ' + (traits.openness ?? '—') + ' · C ' + (traits.conscientiousness ?? '—') + ' · E ' + (traits.extraversion ?? '—')
+            + ' · A ' + (traits.agreeableness ?? '—') + ' · N ' + (traits.neuroticism ?? '—'))),
         ),
         // 卡 2：此刻
         createElement('div', { style: S.card },
@@ -586,10 +671,11 @@ window.__ModuleLoader__.load({
             decisions.length === 0
               ? createElement('div', { style: S.sub }, '还没有记录')
               : createElement('div', { style: { flex: 1, minHeight: 0, overflowY: 'auto' } }, decisions.map(function (d, i) {
+                var item = d || {}
                 return createElement('div', { key: 'd' + i, style: { padding: '4px 0', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
-                  createElement('div', { style: { fontWeight: 600, fontSize: 12 } }, String(d.title || '').replace(/\*\*|__|\x60+|#{1,6}\s*/g, '').replace(/\s+/g, ' ').trim()),
+                  createElement('div', { style: { fontWeight: 600, fontSize: 12 } }, String(item.title || '').replace(/\*\*|__|\x60+|#{1,6}\s*/g, '').replace(/\s+/g, ' ').trim()),
                   createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: 11, wordBreak: 'break-word' } },
-                    String(d.body || '').replace(/\*\*|__|\x60+|#{1,6}\s*/g, '').replace(/\s+/g, ' ').trim().slice(0, 110)))
+                    String(item.body || '').replace(/\*\*|__|\x60+|#{1,6}\s*/g, '').replace(/\s+/g, ' ').trim().slice(0, 110)))
                 })),
           ),
           // RPE 预期落差账本（等高 340 + 框内滚动）
@@ -599,11 +685,12 @@ window.__ModuleLoader__.load({
             rpeRows.length === 0
               ? createElement('div', { style: S.sub }, '还没有结算记录')
               : createElement('div', { style: { flex: 1, minHeight: 0, overflowY: 'auto' } }, rpeRows.map(function (r, i) {
-                var tone = Number(r.rpe) > 0 ? '#4ade80' : Number(r.rpe) < 0 ? '#f87171' : 'var(--dsw-alias-label-secondary)'
+                var it = r || {}
+                var tone = Number(it.rpe) > 0 ? '#4ade80' : Number(it.rpe) < 0 ? '#f87171' : 'var(--dsw-alias-label-secondary)'
                 return createElement('div', { key: 'r' + i, style: { display: 'flex', gap: 8, padding: '3px 0', fontSize: 11, borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
-                  createElement('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, r.task || '（无任务名）'),
-                  createElement('span', null, String(r.score) + ' → ' + String(r.actual)),
-                  createElement('span', { style: { color: tone, fontWeight: 600 } }, (Number(r.rpe) > 0 ? '+' : '') + String(r.rpe)))
+                  createElement('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, it.task || '（无任务名）'),
+                  createElement('span', null, String(it.score) + ' → ' + String(it.actual)),
+                  createElement('span', { style: { color: tone, fontWeight: 600 } }, (Number(it.rpe) > 0 ? '+' : '') + String(it.rpe)))
                 })),
           ),
         ),
@@ -1282,12 +1369,14 @@ window.__ModuleLoader__.load({
           },
           dispose: function () {
             try { mo.disconnect() } catch (e2) {}
+            try { if (input) { input.removeEventListener('focus', onInput); input.removeEventListener('blur', onInput); input.removeEventListener('input', onInput) } } catch (e2) {}
             try { window.removeEventListener('resize', schedule) } catch (e2) {}
             try { window.removeEventListener('scroll', schedule, true) } catch (e2) {}
             try { if (resizeTimer) window.clearTimeout(resizeTimer) } catch (e2) {}
             try { if (RO) RO.disconnect() } catch (e2) {}
             try { if (host && host.parentNode) host.parentNode.removeChild(host) } catch (e2) {}
             try { var st = document.getElementById('cerebrum-beam-style'); if (st && st.parentNode) st.parentNode.removeChild(st) } catch (e2) {}
+            try { input = null; seat = null; frameEl = null } catch (e2) {}
             try { window.__cerebrumBeamCtl = null } catch (e2) {}
           },
         }
@@ -1371,7 +1460,7 @@ window.__ModuleLoader__.load({
       })
     }
 
-    exports.__xu = { Page: function (props) { return createElement(BrainChip, Object.assign({}, props, { variant: 'page' })) }, installBeam: installBeam, ensurePorts: __xuEnsurePorts, ports: __xuPorts }
+    exports.__xu = { Page: function (props) { return createElement(BrainChip, Object.assign({}, props, { variant: 'page' })) }, installBeam: installBeam, ensurePorts: __xuEnsurePorts, ports: __xuPorts, apiBase: __xuApiBase }
     exports.apply = apply
     exports.inject = inject
     return module.exports
@@ -1381,7 +1470,7 @@ window.__ModuleLoader__.load({
 
     const React = require('react')
     const h = React.createElement
-    const { useState, useEffect, useCallback } = React
+    const { useState, useEffect, useCallback, useRef } = React
 
     const API = '/api/dsh-wake/state'
     const API_SET = '/api/dsh-wake/set'
@@ -1581,22 +1670,24 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function Num({ value, onChange, min, max }) {
+    function Num({ value, onChange, min, max, disabled }) {
       return h('input', {
         style: S.input,
         type: 'number',
         min,
         max,
         value: value ?? '',
+        disabled: !!disabled,
         onChange: (e) => onChange(Number(e.target.value)),
       })
     }
 
-    function TimeBox({ value, onChange }) {
+    function TimeBox({ value, onChange, disabled }) {
       return h('input', {
         style: S.input,
         type: 'time',
         value: value || '',
+        disabled: !!disabled,
         onChange: (e) => onChange(e.target.value),
       })
     }
@@ -1612,6 +1703,22 @@ window.__ModuleLoader__.load({
       const [sessBusy, setSessBusy] = useState(false)
       const [sessMsg, setSessMsg] = useState('')
       const [liveIds, setLiveIds] = useState([])
+      // D34/D37: 防抖 / 响应序号 / 卸载守卫（相关 timer 在卸载时统一清掉）
+      const saveSeq = useRef(0)
+      const saveTimer = useRef(null)
+      const pendingSave = useRef(null)
+      const msgTimer = useRef(null)
+      const aliveRef = useRef(true)
+
+      useEffect(() => {
+        aliveRef.current = true
+        return () => {
+          aliveRef.current = false
+          if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null }
+          if (msgTimer.current) { clearTimeout(msgTimer.current); msgTimer.current = null }
+        }
+      }, [])
+
       // 宿主注入的会话 store。拿不到就空着，不让页面崩。
       const store = typeof props.useSessions === 'function' ? props.useSessions((s) => s) : null
       const workspaces = typeof props.useWorkspaces === 'function' ? props.useWorkspaces((s) => s) : null
@@ -1640,21 +1747,38 @@ window.__ModuleLoader__.load({
 
       const save = useCallback(
         async (patch) => {
+          const seq = ++saveSeq.current
           setBusy(true)
           setMsg('')
           try {
             const j = await postSettings(patch)
-            setSt(j.state || (await getState()))
+            const next = j.state || (await getState())
+            if (!aliveRef.current || seq !== saveSeq.current) return
+            setSt(next)
             setMsg('已保存')
-            setTimeout(() => setMsg(''), 1800)
+            if (msgTimer.current) clearTimeout(msgTimer.current)
+            msgTimer.current = setTimeout(() => { if (aliveRef.current) setMsg('') }, 1800)
           } catch (e) {
+            if (!aliveRef.current || seq !== saveSeq.current) return
             setMsg('保存失败：' + String((e && e.message) || e))
           } finally {
-            setBusy(false)
+            if (seq === saveSeq.current) setBusy(false)
           }
         },
         [],
       )
+
+      // D34: 输入框 onChange 走防抖——停手 350ms 后只发一次 POST /set；按钮/开关仍走 save 立即保存。
+      const saveSoon = useCallback((patch) => {
+        pendingSave.current = patch
+        if (saveTimer.current) clearTimeout(saveTimer.current)
+        saveTimer.current = setTimeout(() => {
+          saveTimer.current = null
+          const p = pendingSave.current
+          pendingSave.current = null
+          if (aliveRef.current && p) save(p)
+        }, 350)
+      }, [save])
 
       // 只取 liveSessionIds；会话标题/运行中由宿主 store 提供
       const loadSessions = useCallback(async () => {
@@ -1683,7 +1807,8 @@ window.__ModuleLoader__.load({
           const j = await postMount(body)
           setSt(await getState())
           setSessMsg(body && body.clear ? '已清除挂载' : '已挂载')
-          setTimeout(() => setSessMsg(''), 1800)
+          if (msgTimer.current) clearTimeout(msgTimer.current)
+          msgTimer.current = setTimeout(() => { if (aliveRef.current) setSessMsg('') }, 1800)
           return j
         } catch (e) {
           setSessMsg('保存失败：' + String((e && e.message) || e))
@@ -1700,7 +1825,7 @@ window.__ModuleLoader__.load({
       }
 
       const ph = st.phase || {}
-      const d7 = st.days7 || []
+      const d7 = Array.isArray(st.days7) ? st.days7 : []
       const t30 = st.total30 || {}
       const self = st.settings?.self || {}
       const owner = st.settings?.owner || {}
@@ -2010,10 +2135,10 @@ window.__ModuleLoader__.load({
             h('span', { style: S.label }, '启用'),
             toggle(!!self.enabled, busy, () => save({ self: { enabled: !self.enabled } }), '常规自动窗口'),
             h('span', { style: S.label }, '每次间隔'),
-            h(Num, { value: self.minGapMin, min: 10, max: 720, onChange: (v) => save({ self: { minGapMin: v } }) }),
+            h(Num, { value: self.minGapMin, min: 10, max: 720, disabled: busy, onChange: (v) => saveSoon({ self: { minGapMin: v } }) }),
             h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, '分钟'),
             h('span', { style: S.label }, '每天上限'),
-            h(Num, { value: self.maxPerDay, min: 0, max: 48, onChange: (v) => save({ self: { maxPerDay: v } }) }),
+            h(Num, { value: self.maxPerDay, min: 0, max: 48, disabled: busy, onChange: (v) => saveSoon({ self: { maxPerDay: v } }) }),
             h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, '次'),
           ),
           (st.selfWindows || []).map((w, i) =>
@@ -2021,9 +2146,9 @@ window.__ModuleLoader__.load({
               'div',
               { key: 'w' + i, style: { ...S.row, marginTop: 8 } },
               h('span', { style: S.label }, '时间窗 ' + (i + 1)),
-              h(TimeBox, { value: w.from, onChange: (v) => { const ws = (self.windows || []).slice(); ws[i] = { ...ws[i], from: v }; save({ self: { windows: ws } }) } }),
+              h(TimeBox, { value: w.from, disabled: busy, onChange: (v) => { const ws = (self.windows || []).slice(); ws[i] = { ...ws[i], from: v }; saveSoon({ self: { windows: ws } }) } }),
               h('span', { style: { fontSize: 11 } }, '→'),
-              h(TimeBox, { value: w.to, onChange: (v) => { const ws = (self.windows || []).slice(); ws[i] = { ...ws[i], to: v }; save({ self: { windows: ws } }) } }),
+              h(TimeBox, { value: w.to, disabled: busy, onChange: (v) => { const ws = (self.windows || []).slice(); ws[i] = { ...ws[i], to: v }; saveSoon({ self: { windows: ws } }) } }),
               h('span', { style: S.pill(!!w.nowIn) }, w.nowIn ? '现在在里面' : '现在不在'),
             ),
           ),
@@ -2060,11 +2185,11 @@ window.__ModuleLoader__.load({
             h('span', { style: S.label }, '启用'),
             toggle(!!owner.enabled, busy, () => save({ owner: { enabled: !owner.enabled } }), '用户指定窗口'),
             h('span', { style: S.label }, '从'),
-            h(TimeBox, { value: owner.from, onChange: (v) => save({ owner: { from: v } }) }),
+            h(TimeBox, { value: owner.from, disabled: busy, onChange: (v) => saveSoon({ owner: { from: v } }) }),
             h('span', { style: { fontSize: 11 } }, '到'),
-            h(TimeBox, { value: owner.to, onChange: (v) => save({ owner: { to: v } }) }),
+            h(TimeBox, { value: owner.to, disabled: busy, onChange: (v) => saveSoon({ owner: { to: v } }) }),
             h('span', { style: S.label }, '次数'),
-            h(Num, { value: owner.maxPerDay, min: 0, max: 48, onChange: (v) => save({ owner: { maxPerDay: v } }) }),
+            h(Num, { value: owner.maxPerDay, min: 0, max: 48, disabled: busy, onChange: (v) => saveSoon({ owner: { maxPerDay: v } }) }),
             st.ownerWindow ? h('span', { style: S.pill(!!st.ownerWindow.nowIn) }, st.ownerWindow.nowIn ? '现在在里面' : '现在不在') : null,
           ),
           h('div', { style: S.tip }, '填了并启用，就以这段为准（比如「我要睡了，到明早 7 点」）；不填就按常规自动窗口执行。'),
@@ -2091,27 +2216,30 @@ window.__ModuleLoader__.load({
                   style: { ...S.input, width: 136 },
                   type: 'date',
                   value: b.date || '',
+                  disabled: busy,
                   onChange: (e) => {
                     const a = list.slice()
                     a[i] = { ...a[i], date: e.target.value }
-                    upd(a)
+                    saveSoon({ blackouts: a })
                   },
                 }),
                 h(TimeBox, {
                   value: b.from,
+                  disabled: busy,
                   onChange: (v) => {
                     const a = list.slice()
                     a[i] = { ...a[i], from: v }
-                    upd(a)
+                    saveSoon({ blackouts: a })
                   },
                 }),
                 h('span', { style: { fontSize: 11 } }, '→'),
                 h(TimeBox, {
                   value: b.to,
+                  disabled: busy,
                   onChange: (v) => {
                     const a = list.slice()
                     a[i] = { ...a[i], to: v }
-                    upd(a)
+                    saveSoon({ blackouts: a })
                   },
                 }),
                 h('input', {
@@ -2119,10 +2247,11 @@ window.__ModuleLoader__.load({
                   type: 'text',
                   placeholder: '备注（可空）',
                   value: b.note || '',
+                  disabled: busy,
                   onChange: (e) => {
                     const a = list.slice()
                     a[i] = { ...a[i], note: e.target.value.slice(0, 80) }
-                    upd(a)
+                    saveSoon({ blackouts: a })
                   },
                 }),
                 h(
@@ -2281,17 +2410,19 @@ window.__ModuleLoader__.load({
             h(
               'tbody',
               null,
-              d7.map((d) =>
-                h(
+              d7.map((d, i) => {
+                const dd = d || {}
+                const dayText = String(dd.day || '')
+                return h(
                   'tr',
-                  { key: d.day },
-                  h('td', { style: S.td }, d.day.slice(5)),
-                  h('td', { style: S.td }, d.count || ''),
-                  h('td', { style: S.td }, d.idle || ''),
-                  h('td', { style: S.td }, d.minutes || ''),
-                  h('td', { style: { ...S.td, color: 'var(--dsw-alias-label-secondary)' } }, String(d.last || '').slice(0, 22)),
-                ),
-              ),
+                  { key: 'd7-' + (dayText || i) },
+                  h('td', { style: S.td }, dayText.slice(5)),
+                  h('td', { style: S.td }, dd.count || ''),
+                  h('td', { style: S.td }, dd.idle || ''),
+                  h('td', { style: S.td }, dd.minutes || ''),
+                  h('td', { style: { ...S.td, color: 'var(--dsw-alias-label-secondary)' } }, String(dd.last || '').slice(0, 22)),
+                )
+              }),
             ),
           ),
         ),
@@ -2301,38 +2432,42 @@ window.__ModuleLoader__.load({
           'div',
           { style: S.card },
           h('div', { style: { ...S.row, marginBottom: 6 } }, h('b', null, '近三天（含今天进行中）')),
-          ...((st.recent3 || []).length
-            ? (st.recent3 || []).map((d) =>
-                h(
+          ...((Array.isArray(st.recent3) && st.recent3.length
+            ? st.recent3.map((d, di) => {
+                const dd = d || {}
+                const dayText = String(dd.day || '')
+                const dayItems = Array.isArray(dd.items) ? dd.items : []
+                return h(
                   'div',
-                  { key: 'r3-' + d.day, style: { marginBottom: 8 } },
+                  { key: 'r3-' + (dayText || di), style: { marginBottom: 8 } },
                   h(
                     'div',
                     { style: { fontSize: 12, fontWeight: 600, marginBottom: 2 } },
-                    d.day.slice(5) +
-                      (d.day === String(st.nowLocal || '').slice(0, 10) ? '（今天）' : '') +
+                    dayText.slice(5) +
+                      (dayText && dayText === String(st.nowLocal || '').slice(0, 10) ? '（今天）' : '') +
                       '　' +
-                      (d.count || 0) +
+                      (dd.count || 0) +
                       ' 次 · ' +
-                      (d.minutes || 0) +
+                      (dd.minutes || 0) +
                       ' 分钟',
                   ),
-                  d.items.length === 0
+                  dayItems.length === 0
                     ? h('div', { style: { ...S.tip, marginTop: 0 } }, '　这一天没醒过')
-                    : d.items.map((it, i) =>
-                        h(
+                    : dayItems.map((it, i) => {
+                        const ii = it || {}
+                        return h(
                           'div',
-                          { key: 'r3i-' + d.day + '-' + i, style: { ...S.tip, marginTop: 0, color: 'var(--dsw-alias-label-primary)' } },
+                          { key: 'r3i-' + dayText + '-' + i, style: { ...S.tip, marginTop: 0, color: 'var(--dsw-alias-label-primary)' } },
                           '　' +
-                            String(it.at).slice(11, 16) +
+                            String(ii.at || '').slice(11, 16) +
                             ' · ' +
-                            (it.idle ? '（idle，什么也没做）' : it.did || '—') +
-                            (it.minutes ? ' · ' + it.minutes + ' 分钟' : ''),
-                        ),
-                      ),
-                ),
-              )
-            : [h('div', { key: 'r3-empty', style: S.tip }, '最近三天没有记录')]),
+                            (ii.idle ? '（idle，什么也没做）' : ii.did || '—') +
+                            (ii.minutes ? ' · ' + ii.minutes + ' 分钟' : ''),
+                        )
+                      }),
+                )
+              })
+            : [h('div', { key: 'r3-empty', style: S.tip }, '最近三天没有记录')])),
           h(
             'div',
             { style: S.tip },
@@ -2355,18 +2490,19 @@ window.__ModuleLoader__.load({
         ),
 
         // 今天明细
-        st.today && st.today.items && st.today.items.length
+        st.today && Array.isArray(st.today.items) && st.today.items.length
           ? h(
               'div',
               { style: S.card },
               h('div', { style: { ...S.row, marginBottom: 6 } }, h('b', null, '今天醒过')),
-              ...st.today.items.map((it, i) =>
-                h(
+              ...st.today.items.map((it, i) => {
+                const ii = it || {}
+                return h(
                   'div',
                   { key: 'i' + i, style: { ...S.tip, color: 'var(--dsw-alias-label-primary)' } },
-                  String(it.at).slice(11, 16) + ' · ' + (it.idle ? '（idle）' : it.did || '—') + (it.minutes ? ' · ' + it.minutes + ' 分钟' : ''),
-                ),
-              ),
+                  String(ii.at || '').slice(11, 16) + ' · ' + (ii.idle ? '（idle）' : ii.did || '—') + (ii.minutes ? ' · ' + ii.minutes + ' 分钟' : ''),
+                )
+              }),
             )
           : null,
 
@@ -2445,8 +2581,17 @@ window.__ModuleLoader__.load({
     function HealthCard(props) {
       const t = props.t
       const [state, setState] = react.useState({ phase: 'loading', rows: [], bad: 0, warn: 0, at: '', error: '' })
+      // D37: 卸载守卫 + 请求序号（只认最后一次 load 的响应）
+      const aliveRef = react.useRef(true)
+      const seqRef = react.useRef(0)
+
+      react.useEffect(() => {
+        aliveRef.current = true
+        return () => { aliveRef.current = false }
+      }, [])
 
       const load = react.useCallback(() => {
+        const seq = ++seqRef.current
         setState((s) => ({ ...s, phase: 'loading', error: '' }))
         fetch(API, { credentials: 'same-origin' })
           .then((r) => r.text().then((text) => ({ status: r.status, text })))
@@ -2454,9 +2599,16 @@ window.__ModuleLoader__.load({
             if (status !== 200) throw new Error(`${status}`)
             const body = JSON.parse(text)
             if (!body || body.ok !== true) throw new Error((body && body.error) || 'unknown')
-            setState({ phase: 'ready', rows: body.rows || [], bad: body.bad || 0, warn: body.warn || 0, at: body.at || '', error: '' })
+            return body
+          })
+          .then((body) => {
+            if (!aliveRef.current || seq !== seqRef.current) return
+            // D36: 行项里 row.name/row.detail 裸取；非对象行直接丢弃，防止白屏
+            const rows = Array.isArray(body.rows) ? body.rows.filter(function (x) { return x && typeof x === 'object' }) : []
+            setState({ phase: 'ready', rows, bad: body.bad || 0, warn: body.warn || 0, at: body.at || '', error: '' })
           })
           .catch((error) => {
+            if (!aliveRef.current || seq !== seqRef.current) return
             setState({ phase: 'error', rows: [], bad: 0, warn: 0, at: '', error: String((error && error.message) || error) })
           })
       }, [])
@@ -2751,7 +2903,7 @@ window.__ModuleLoader__.load({
 
     function RowItem(props) {
       const t = props.t
-      const r = props.row
+      const r = props.row || {}
       const hits = Array.isArray(r.hits) && r.hits.length ? r.hits.join('、') : ''
       const chip = {
         padding: '1px 7px',
@@ -2785,14 +2937,27 @@ window.__ModuleLoader__.load({
 
     function ShieldCard(props) {
       const t = props.t
-      const [state, setState] = react.useState({ phase: 'loading', data: null, error: '', tactics: '' })
+      const [state, setState] = react.useState({ phase: 'loading', data: null, error: '', tactics: '', busy: false, notice: '' })
+      // D35/D37: 卸载守卫 / load 序号 / toggle 防连点锁
+      const aliveRef = react.useRef(true)
+      const loadSeqRef = react.useRef(0)
+      const busyRef = react.useRef(false)
+
+      react.useEffect(() => {
+        aliveRef.current = true
+        return () => { aliveRef.current = false }
+      }, [])
 
       const load = react.useCallback(() => {
-        setState((s) => ({ ...s, phase: 'loading', error: '' }))
+        const seq = ++loadSeqRef.current
+        setState((s) => ({ ...s, phase: 'loading', error: '', notice: '' }))
         // 处置参考表：直接读 tactics.md（一份文件，不重复维护）
         fetch('/api/dsh-shield/tactics', { credentials: 'same-origin' })
-          .then((r) => r.json())
-          .then((b) => setState((s) => ({ ...s, tactics: (b && b.ok && b.text) || '' })))
+          .then((r) => (r.ok ? r.json() : null))
+          .then((b) => {
+            if (!aliveRef.current || seq !== loadSeqRef.current) return
+            if (b && b.ok && b.text) setState((s) => ({ ...s, tactics: b.text }))
+          })
           .catch(() => {})
         fetch(API + '?days=' + DAYS, { credentials: 'same-origin' })
           .then((r) => r.text().then((text) => ({ status: r.status, text })))
@@ -2803,9 +2968,18 @@ window.__ModuleLoader__.load({
               throw new Error(msg)
             }
             const body = JSON.parse(text)
+            // D35: /data 成功体没有 ok 字段，失败体是 { ok:false, error }；这里判显式失败/非对象
+            if (!body || typeof body !== 'object' || Array.isArray(body) || body.ok === false) {
+              throw new Error((body && body.error) || 'unexpected response')
+            }
+            return body
+          })
+          .then((body) => {
+            if (!aliveRef.current || seq !== loadSeqRef.current) return
             setState((s) => ({ ...s, phase: 'ready', data: body, error: '' }))
           })
           .catch((error) => {
+            if (!aliveRef.current || seq !== loadSeqRef.current) return
             setState((s) => ({ ...s, phase: 'error', data: null, error: String((error && error.message) || error) }))
           })
       }, [])
@@ -2815,11 +2989,31 @@ window.__ModuleLoader__.load({
       // 开关：POST 写 flag
       // cur = 当前是否开启；传给接口的是「目标值」= 取反
       const toggle = react.useCallback(() => {
+        if (busyRef.current) return
         const cur = !!(state.data && state.data.enabled === true)
         const next = cur ? '0' : '1'   // '1'=开启 '0'=关闭
+        busyRef.current = true
+        setState((s) => ({ ...s, busy: true, notice: '' }))
         fetch('/api/dsh-shield/toggle?enabled=' + next, {
           method: 'POST', credentials: 'same-origin', cache: 'no-store',
-        }).then((r) => r.json()).then(() => load()).catch(() => {})
+        }).then((r) => r.text().then((text) => ({ status: r.status, ok: r.ok, text })))
+          .then(({ status, ok, text }) => {
+            let j = null
+            try { j = JSON.parse(text) } catch (e) {}
+            if (!ok || status < 200 || status >= 300 || !j || j.ok !== true) throw new Error((j && j.error) || ('HTTP ' + status))
+            return j
+          })
+          .then(() => {
+            busyRef.current = false
+            if (!aliveRef.current) return
+            setState((s) => ({ ...s, busy: false }))
+            load()
+          })
+          .catch((err) => {
+            busyRef.current = false
+            if (!aliveRef.current) return
+            setState((s) => ({ ...s, busy: false, notice: '切换失败：' + String((err && err.message) || err) }))
+          })
       }, [state.data, load])
 
       const refreshBtn = h('button', {
@@ -2863,6 +3057,7 @@ window.__ModuleLoader__.load({
           h('span', { key: 'lbl', style: { fontSize: 13, color: COLORS.secondary } }, t('state') + '：'),
           h('button', {
             key: 'v', type: 'button', onClick: toggle,
+            disabled: state.busy,
             title: on ? '点一下关闭社交防御' : '点一下开启社交防御',
             style: {
               display: 'inline-flex', alignItems: 'center', gap: 6,
@@ -2870,7 +3065,8 @@ window.__ModuleLoader__.load({
               border: '1px solid ' + (on ? 'rgba(52,211,153,.38)' : COLORS.border),
               background: on ? 'rgba(34,197,94,.14)' : 'transparent',
               color: on ? '#86EFAC' : COLORS.secondary,
-              font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+              font: 'inherit', fontSize: 13, fontWeight: 600, cursor: state.busy ? 'default' : 'pointer',
+              opacity: state.busy ? 0.6 : 1,
               transition: 'background .15s',
             },
           }, [
@@ -2886,6 +3082,7 @@ window.__ModuleLoader__.load({
           key: 'stats',
           style: { padding: '12px 14px', borderRadius: 10, border: '0.5px solid ' + COLORS.border, background: COLORS.bg, fontSize: 13, lineHeight: '20px', color: COLORS.primary },
         }, statsText),
+        state.notice ? h('p', { key: 'notice', style: { margin: '8px 0 0', fontSize: 12, color: COLORS.warn } }, state.notice) : null,
         rows.length > 0
           ? h('div', { key: 'list', style: { marginTop: 14 } }, rows.map((r, i) => h(RowItem, { key: i, t, row: r })))
           : h('p', { key: 'empty', style: { margin: '18px 0 0', fontSize: 13, color: COLORS.secondary } }, t('empty')),
@@ -2991,20 +3188,41 @@ window.__ModuleLoader__.load({
     }
 
     async function xuJson(url) {
-      try { var r = await fetch(url, { credentials: 'same-origin' }); if (!r.ok) return null; return await r.json() } catch (e) { return null }
+      // D33: 总览的每个请求都带超时，任何一个接口挂起都不会把整页拖成「读取中…」
+      try {
+        var ctl = typeof AbortController === 'function' ? new AbortController() : null
+        var timer = ctl ? setTimeout(function () { try { ctl.abort() } catch (e) {} }, 4000) : null
+        try {
+          var opts = { credentials: 'same-origin' }
+          if (ctl) opts.signal = ctl.signal
+          var r = await fetch(url, opts)
+          if (!r.ok) return null
+          return await r.json()
+        } finally {
+          if (timer) clearTimeout(timer)
+        }
+      } catch (e) { return null }
     }
 
     async function xuCerebrumState() {
-      var ports = await __xuCerebrum.__xu.ensurePorts()
+      var api = __xuCerebrum.__xu
+      var ports = await api.ensurePorts()
       if (!ports || !ports.length) return null
       var token = null
       try { token = localStorage.getItem('cerebrum.token') } catch (e) {}
-      var init = token ? { headers: { 'x-cerebrum-token': token } } : undefined
       for (var i = 0; i < ports.length; i += 1) {
+        var ctl = typeof AbortController === 'function' ? new AbortController() : null
+        var timer = ctl ? setTimeout(function () { try { ctl.abort() } catch (e) {} }, 4000) : null
         try {
-          var r = await fetch('http://127.0.0.1:' + ports[i] + '/state', init)
+          var init = {}
+          if (token) init.headers = { 'x-cerebrum-token': token }
+          if (ctl) init.signal = ctl.signal
+          var r = await fetch(api.apiBase(ports[i]) + '/state', init)
           if (r.ok) return await r.json()
-        } catch (e) {}
+        } catch (e) {
+        } finally {
+          if (timer) clearTimeout(timer)
+        }
       }
       return null
     }
@@ -3088,11 +3306,23 @@ window.__ModuleLoader__.load({
       var [cs, setCs] = useState(null)
       var [err, setErr] = useState('')
       var pick = typeof props.onPick === 'function' ? props.onPick : function () {}
+      // D37: 卸载守卫 + 请求序号（只认最后一次 load 的结果）
+      var aliveRef = useRef(true)
+      var loadSeqRef = useRef(0)
+      useEffect(function () {
+        aliveRef.current = true
+        return function () { aliveRef.current = false }
+      }, [])
       var load = useCallback(function () {
+        var seq = ++loadSeqRef.current
         setLoading(true)
         Promise.all([xuJson('/api/dsh-wake/state'), xuJson('/api/dsh-shield/data?days=7'), xuCerebrumState()]).then(function (arr) {
+          if (!aliveRef.current || seq !== loadSeqRef.current) return
           setWake(arr[0]); setShield(arr[1]); setCs(arr[2]); setErr(''); setLoading(false)
-        }).catch(function (e) { setErr(String((e && e.message) || e)); setLoading(false) })
+        }).catch(function (e) {
+          if (!aliveRef.current || seq !== loadSeqRef.current) return
+          setErr(String((e && e.message) || e)); setLoading(false)
+        })
       }, [])
       useEffect(function () { load() }, [load])
 
@@ -3237,13 +3467,11 @@ window.__ModuleLoader__.load({
 
     function XuShell(props) {
       var [tab, setTab] = useState('overview')
-      var [ready, setReady] = useState(false)
+      // P0-05: 预拉端口但不阻塞渲染——config 挂起/失败时，不依赖它的页签（自唤醒/体检/护甲）照常可用；
+      // 总览/大脑各自按需等待 ensurePorts（带超时），不会把整个壳卡死在「准备中…」。
       useEffect(function () {
-        var alive = true
-        __xuCerebrum.__xu.ensurePorts().then(function () { if (alive) setReady(true) })
-        return function () { alive = false }
+        __xuCerebrum.__xu.ensurePorts()
       }, [])
-      if (!ready) return h('div', { style: { padding: '28px 36px', color: XU_COL.secondary, fontSize: 13 } }, 'Xu-Core · 准备中…')
       var content = null
       if (tab === 'overview') content = h(XuOverview, Object.assign({}, props, { onPick: setTab }))
       else if (tab === 'brain') content = h(__xuCerebrum.__xu.Page, props)

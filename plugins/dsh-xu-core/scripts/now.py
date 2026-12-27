@@ -17,6 +17,13 @@ import sys
 import time
 from datetime import datetime
 
+# Windows GBK 终端/管道下直接运行（无 -X utf8 / PYTHONUTF8）也不因 Emoji 抛 UnicodeEncodeError。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 
 def tz_offset(dt):
     off = dt.utcoffset()

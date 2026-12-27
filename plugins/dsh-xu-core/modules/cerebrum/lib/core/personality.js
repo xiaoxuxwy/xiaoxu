@@ -52,11 +52,24 @@ const DEFAULT_DRIFT = 0.001
 
 const round2 = (x) => Math.round(x * 100) / 100
 
+// P0-03: 严格取有限数。null/undefined/空串/布尔/对象/NaN/±Infinity 返回 null（由调用方回退），
+// 纯数字字符串仍按原语义转数。
+const finiteNumber = (value) => {
+  if (value === null || value === undefined || typeof value === 'boolean') return null
+  if (typeof value === 'string' && value.trim() === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) ? n : null
+}
+
 export class Personality {
   constructor({ preset = 'curious-engineer', traits, values, drift = DEFAULT_DRIFT } = {}) {
     const base = PRESETS[preset] ?? PRESETS['curious-engineer']
-    const genome = { ...base.traits, ...(traits ?? {}) }
-    for (const key of TRAITS) genome[key] = clamp(Number(genome[key] ?? 0.5))
+    const genome = { ...base.traits, ...(traits && typeof traits === 'object' ? traits : {}) }
+    for (const key of TRAITS) {
+      // P0-03: 非有限值一律回退 preset 基准，不再 clamp(NaN)→0 / clamp(Infinity)→1。
+      const n = finiteNumber(genome[key])
+      genome[key] = clamp(n === null ? base.traits[key] : n)
+    }
     this.preset = PRESETS[preset] ? preset : 'curious-engineer'
     this.label = base.label
     this.genome = genome
@@ -133,8 +146,8 @@ export class Personality {
     if (!observed || this.drift <= 0) return
     let changed = false
     for (const key of TRAITS) {
-      const target = observed[key]
-      if (typeof target !== 'number' || Number.isNaN(target)) continue
+      const target = finiteNumber(observed[key])
+      if (target === null) continue
       const next = ema(this.current[key], clamp(target), eta)
       this.current[key] = clamp(next, this.genome[key] - BOUND, this.genome[key] + BOUND)
       changed = true
@@ -145,8 +158,8 @@ export class Personality {
   /** Explicit user edit (e.g. `cerebrum_profile` set) moves the genome too. */
   setTraits(patch) {
     for (const key of TRAITS) {
-      const value = patch?.[key]
-      if (typeof value !== 'number' || Number.isNaN(value)) continue
+      const value = finiteNumber(patch?.[key])
+      if (value === null) continue
       this.genome[key] = clamp(value)
       this.current[key] = clamp(value)
     }
@@ -170,10 +183,16 @@ export class Personality {
       values: json?.values,
       drift: json?.drift,
     })
-    if (json?.current) {
-      for (const key of TRAITS) if (typeof json.current[key] === 'number') instance.current[key] = clamp(json.current[key])
+    if (json?.current && typeof json.current === 'object') {
+      for (const key of TRAITS) {
+        const n = finiteNumber(json.current[key])
+        if (n === null) continue
+        // P0-03: current 是 genome 的慢漂移，读回时同样钳在 ±BOUND 内。
+        instance.current[key] = clamp(n, instance.genome[key] - BOUND, instance.genome[key] + BOUND)
+      }
     }
-    instance.observations = Number(json?.observations) || 0
+    const observations = finiteNumber(json?.observations)
+    instance.observations = observations !== null && observations > 0 ? Math.floor(observations) : 0
     return instance
   }
 

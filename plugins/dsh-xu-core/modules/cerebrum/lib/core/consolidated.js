@@ -134,11 +134,25 @@ export function loadConsolidated(dir) {
   const file = path.join(dir, 'consolidated-b1.jsonl')
   try {
     if (!fs.existsSync(file)) return null
-    const rows = fs
-      .readFileSync(file, 'utf8')
-      .split('\n')
-      .filter((l) => l.trim())
-      .map((l) => JSON.parse(l))
+    // 2026-12: one bad row (or a UTF-8 BOM on the first line) used to make the
+    // whole derived index silently unavailable. Skip malformed rows loudly,
+    // keep the good ones. The file stays a disposable index — nothing rewritten.
+    const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
+    const rows = []
+    let skipped = 0
+    for (const l of text.split('\n')) {
+      if (!l.trim()) continue
+      try {
+        const row = JSON.parse(l)
+        if (row && typeof row === 'object') rows.push(row)
+        else skipped++
+      } catch {
+        skipped++
+      }
+    }
+    if (skipped > 0) {
+      try { console.error(`[cerebrum] 派生层有 ${skipped} 行损坏，已跳过（其余行继续挂载）`) } catch {}
+    }
     const idx = new ConsolidatedIndex(rows, file)
     // 启动可见性：证明这层真的装上了（日志 + 首飞验收用）
     try { console.error(`[cerebrum] 派生层已挂载：${idx.size} 条摘要 · ${file}`) } catch {}

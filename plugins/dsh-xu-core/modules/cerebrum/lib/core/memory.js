@@ -88,22 +88,10 @@ const truncate = (text, limit) => (text.length <= limit ? text : `${text.slice(0
  * “迁移” or “对比度” is a far better graph node than “用”. Fall back to unigrams
  * only when a text has almost no multi-character tokens.
  */
-// 2026-11-16：概念噪声判据（单一事实源）。迁移、抽取、巩固三处共用。
-const NOISE_FUZZ_HEAD = '的了是在和与就也都很不这那么着过把被给们'
-const NOISE_FUZZ_ANY = '的了着过是在'
-const NOISE_KEEP2 = new Set(['还是', '不是', '就是', '可是', '但是'])
-const NOISE_ASCII_OK = new Set(['pwsh', 'python', 'node', 'bash', 'json', 'jsonl', 'yaml', 'html',
-  'css', 'sql', 'http', 'https', 'api', 'url', 'ssh', 'git'])
-
-const isNoiseConcept = (raw) => {
-  const k = String(raw || '').trim()
-  if (!k) return true
-  const ascii = [...k].every((ch) => ch.charCodeAt(0) < 128)
-  if (ascii) return k.length <= 6 && /^[a-z0-9]+$/.test(k) && !NOISE_ASCII_OK.has(k)
-  if (k.length >= 3 && NOISE_FUZZ_HEAD.includes(k[0])) return true
-  if (k.length === 2 && [...k].some((ch) => NOISE_FUZZ_ANY.includes(ch)) && !NOISE_KEEP2.has(k)) return true
-  return false
-}
+// 2026-12: 概念噪声判据统一走 sdr.js 的 isJunkConcept（单一事实源）。
+// 这里原先另有一套 NOISE_ASCII_OK/虚字表，与 isJunkConcept 互相矛盾
+// （node/pwsh 在这边算正常概念、在孤儿清理里算垃圾）。中文虚字碎片规则已并入 isJunkConcept。
+const isNoiseConcept = isJunkConcept
 
 const selectConcepts = (encoder, text, limit = 8) => {
   const tokens = encoder.topTokens(text, limit * 3)
@@ -119,6 +107,35 @@ const selectConcepts = (encoder, text, limit = 8) => {
 }
 
 // ---- 2026-12-20 merge helpers (CA-10) -------------------------------------
+const cloneJson = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * Validate a persisted sparse code (idx/w parallel arrays). Returns null when the
+ * shape or any number is invalid, so the caller can rebuild it from the text
+ * instead of crashing the load or feeding NaN into the attractor.
+ */
+const hydrateCode = (raw, encoder) => {
+  if (!raw || typeof raw !== 'object') return null
+  const { idx, w } = raw
+  if (!Array.isArray(idx) || !Array.isArray(w) || idx.length === 0 || idx.length !== w.length) return null
+  const dimLimit = Number(encoder?.dim)
+  const kLimit = Number(encoder?.k)
+  if (Number.isFinite(kLimit) && kLimit > 0 && idx.length > kLimit) return null
+  const outIdx = []
+  const outW = []
+  for (let i = 0; i < idx.length; i++) {
+    const dim = Number(idx[i])
+    const weight = Number(w[i])
+    if (!Number.isFinite(dim) || !Number.isInteger(dim) || dim < 0) return null
+    if (Number.isFinite(dimLimit) && dimLimit > 0 && dim >= dimLimit) return null
+    if (!Number.isFinite(weight) || weight < 0) return null
+    outIdx.push(dim)
+    outW.push(weight)
+  }
+  return { idx: outIdx, w: outW, norm: 1, size: outIdx.length }
+}
+
 const DEFAULT_CONCEPT_NODE = (at) => ({
   strength: 0.35, count: 0, lastAt: at, gist: '', lessons: [], theta: 0.25, hot: 0, history: [], schema: false,
 })
@@ -129,16 +146,38 @@ const DEFAULT_CONCEPT_NODE = (at) => ({
  * lessons/history are unioned, gist/theta come from the newer lastAt side.
  * Deletions are NOT propagated across processes (merge is monotone).
  */
-const mergeConceptNode = (local, disk) => {
+const mergeConceptNode = (local, disk, base) => {
   const a = local && typeof local === 'object' ? local : {}
   const b = disk && typeof disk === 'object' ? disk : {}
+  const hasBase = base && typeof base === 'object'
   const newer = Number(b.lastAt ?? 0) > Number(a.lastAt ?? 0) ? b : a
   const merged = { ...a }
-  merged.strength = clamp(Math.max(Number(a.strength ?? 0), Number(b.strength ?? 0)))
+  // Direction-aware merge of levels that can decay (strength/hot). Without a base
+  // this is the original monotone max; with a base, a one-sided change wins (so a
+  // decay is not undone by an unchanged old value) and if both sides moved, both
+  // up → max, both down → min, mixed → the more recently updated side.
+  const mergeLevel = (key) => {
+    const rawA = Number(a[key] ?? 0)
+    const rawB = Number(b[key] ?? 0)
+    const av = Number.isFinite(rawA) ? rawA : 0
+    const bv = Number.isFinite(rawB) ? rawB : 0
+    if (!hasBase) return Math.max(av, bv)
+    const rawBase = Number(base[key] ?? 0)
+    const baseV = Number.isFinite(rawBase) ? rawBase : 0
+    const aChanged = av !== baseV
+    const bChanged = bv !== baseV
+    if (aChanged && !bChanged) return av
+    if (!aChanged && bChanged) return bv
+    if (!aChanged && !bChanged) return av
+    if (av >= baseV && bv >= baseV) return Math.max(av, bv)
+    if (av <= baseV && bv <= baseV) return Math.min(av, bv)
+    return newer === a ? av : bv
+  }
+  merged.strength = clamp(mergeLevel('strength'))
   merged.count = Math.max(Number(a.count ?? 0), Number(b.count ?? 0))
   merged.lastAt = Math.max(Number(a.lastAt ?? 0), Number(b.lastAt ?? 0))
   merged.theta = Number.isFinite(Number(newer.theta)) ? Number(newer.theta) : Number(a.theta ?? 0.25)
-  merged.hot = clamp(Math.max(Number(a.hot ?? 0), Number(b.hot ?? 0)))
+  merged.hot = clamp(mergeLevel('hot'))
   merged.gist = (typeof newer.gist === 'string' && newer.gist) || a.gist || b.gist || ''
   const lessons = []
   for (const list of [newer.lessons, newer === a ? b.lessons : a.lessons]) {
@@ -175,11 +214,14 @@ const mergeConceptNode = (local, disk) => {
   return merged
 }
 
-/** Field-level merge of one skill rule (local vs on disk). */
-const mergeSkill = (local, disk) => {
+/** Field-level merge of one skill rule (local vs on disk, optional last-synced base). */
+const mergeSkill = (local, disk, base) => {
   const a = local && typeof local === 'object' ? local : {}
   const b = disk && typeof disk === 'object' ? disk : {}
-  const newer = Number(b.at ?? 0) > Number(a.at ?? 0) ? b : a
+  // "newer" = most recently USED (lastUsedAt), then created/touched (at).
+  const aUsed = Number(a.lastUsedAt ?? 0)
+  const bUsed = Number(b.lastUsedAt ?? 0)
+  const newer = bUsed > aUsed || (bUsed === aUsed && Number(b.at ?? 0) > Number(a.at ?? 0)) ? b : a
   const merged = { ...a }
   for (const key of ['when', 'strong']) {
     const list = []
@@ -189,7 +231,29 @@ const mergeSkill = (local, disk) => {
     }
     if (list.length > 0) merged[key] = list.slice(0, key === 'strong' ? 64 : 8)
   }
-  merged.strength = clamp(Math.max(Number(a.strength ?? 0), Number(b.strength ?? 0)), 0.05, 1)
+  // strength: never blindly Math.max — a failure deduction / decay must survive the merge.
+  //   with a base: one-sided change wins; both changed → the more recently used side;
+  //   without a base: the more recently used side.
+  const strengthOf = (s) => {
+    if (!s || typeof s !== 'object') return null
+    const n = Number(s.strength)
+    return Number.isFinite(n) ? n : null
+  }
+  const localS = strengthOf(a)
+  const diskS = strengthOf(b)
+  const baseS = strengthOf(base)
+  let chosen
+  if (baseS !== null && localS !== null && diskS !== null) {
+    const localChanged = localS !== baseS
+    const diskChanged = diskS !== baseS
+    if (localChanged && !diskChanged) chosen = localS
+    else if (!localChanged && diskChanged) chosen = diskS
+    else if (localChanged && diskChanged) chosen = strengthOf(newer) ?? Math.min(localS, diskS)
+    else chosen = localS
+  } else {
+    chosen = strengthOf(newer) ?? localS ?? diskS
+  }
+  merged.strength = clamp(chosen ?? 0.4, 0.05, 1)
   for (const key of ['uses', 'successes', 'failures']) {
     const av = Number(a[key] ?? 0)
     const bv = Number(b[key] ?? 0)
@@ -234,6 +298,13 @@ export class MemoryStore {
     this.forgetLog = new JsonlLog(path.join(dir, 'forgot.jsonl'))
     const skillsRaw = readJson(path.join(dir, 'skills.json'), [])
     this.skills = Array.isArray(skillsRaw) ? skillsRaw : []
+    // 2026-12: baseline of what is on disk right now (deep copy, taken BEFORE the
+    // reject/extra/strong mutations below) for the three-way merge in _syncSkills.
+    this._syncBase = {
+      skills: Array.isArray(skillsRaw) ? cloneJson(skillsRaw) : [],
+      concepts: undefined,
+      edges: undefined,
+    }
     // 2026-11-28：启动时剔除「被驳回的 pending」。
     // skills.json 里那 169 条是凝练自动造的统计描述（「“助手”相关经历 6 次」），不是规则；
     // 驳回名单在 skill_rejections.json。在加载时过滤，**文件里写回多少都不会再进内存**——
@@ -391,8 +462,9 @@ export class MemoryStore {
 
   load() {
     const concepts = readJson(path.join(this.dir, 'concepts.json'), {})
+    const conceptsBase = {}
     for (const [name, value] of Object.entries(concepts ?? {})) {
-      this.concepts.set(name, {
+      const node = {
         strength: clamp(Number(value?.strength ?? 0.5)),
         count: Number(value?.count ?? 1),
         lastAt: Number(value?.lastAt ?? Date.now()),
@@ -402,14 +474,23 @@ export class MemoryStore {
         hot: clamp(Number(value?.hot ?? 0)),
         history: Array.isArray(value?.history) ? value.history.slice(-20) : [],
         schema: value?.schema === true,
-      })
+      }
+      this.concepts.set(name, node)
+      conceptsBase[name] = cloneJson(node)
     }
+    // Baseline = what the disk file holds as loaded (normalized), taken BEFORE any
+    // migration / orphan cleanup so local deletions and decay stay deletions.
+    this._syncBase.concepts = conceptsBase
     const edges = readJson(path.join(this.dir, 'edges.json'), {})
+    const edgesBase = {}
     for (const [key, value] of Object.entries(edges ?? {})) {
       const [a, b] = key.split('\u0001')
       if (!a || !b) continue
-      this.edges.set(key, { w: clamp(Number(value?.w ?? 0.2), 0, 1), count: Number(value?.count ?? 1), at: Number(value?.at ?? Date.now()) })
+      const edge = { w: clamp(Number(value?.w ?? 0.2), 0, 1), count: Number(value?.count ?? 1), at: Number(value?.at ?? Date.now()) }
+      this.edges.set(key, edge)
+      edgesBase[key] = cloneJson(edge)
     }
+    this._syncBase.edges = edgesBase
     this._migrateUndirectedEdges()
     this._rebuildAdjacency()
 
@@ -451,7 +532,12 @@ export class MemoryStore {
     for (const record of this.reviewLog.items) {
       const ep = this.byId.get(record?.id)
       if (!ep) continue
-      if (Number.isFinite(record.S)) ep.stability = Math.max(0.25, Number(record.S))
+      if (Number.isFinite(record.S)) {
+        ep.stability = Math.max(0.25, Number(record.S))
+        // keep strength consistent with the replayed stability (recall / suppression
+        // change stability without rewriting the whole episode log).
+        ep.strength = clamp(0.3 + 0.7 * Math.min(1, Math.log1p(ep.stability) / Math.log1p(365)))
+      }
       if (Number.isFinite(record.D)) ep.difficulty = clamp(Number(record.D))
       if (Number.isFinite(record.last)) ep.lastReviewAt = Number(record.last)
       if (Number.isFinite(record.n)) ep.retrievals = Number(record.n)
@@ -493,12 +579,10 @@ export class MemoryStore {
   _hydrate(raw) {
     if (!raw || typeof raw.text !== 'string') return null
     const rev0 = Number.isFinite(Number(raw.rev)) ? Math.max(0, Math.floor(Number(raw.rev))) : 0
-    const code = raw.code && Array.isArray(raw.code.idx) && raw.code.idx.length > 0
-      ? { idx: raw.code.idx.map(Number), w: raw.code.w.map(Number), norm: 1, size: raw.code.idx.length }
-      : this.encoder.encode(raw.text)
-    const context = raw.context && Array.isArray(raw.context.idx) && raw.context.idx.length > 0
-      ? { idx: raw.context.idx.map(Number), w: raw.context.w.map(Number), norm: 1, size: raw.context.idx.length }
-      : code
+    // 2026-12: validate persisted codes (idx/w same length, finite/in-range); a
+    // malformed code falls back to re-encoding the text instead of crashing or NaN.
+    const code = hydrateCode(raw.code, this.encoder) ?? this.encoder.encode(raw.text)
+    const context = hydrateCode(raw.context, this.encoder) ?? code
     const ep = {
       id: String(raw.id ?? nextId(Number(raw.at) || Date.now())),
       at: Number(raw.at) || Date.now(),
@@ -938,22 +1022,43 @@ export class MemoryStore {
         replaced++
       }
       // Phase 2.5 (C1): the disk log is the authority on the surviving set. A local episode
-      // missing from a non-empty (and fully parseable) disk log was removed/pruned by another
-      // process — drop it locally instead of resurrecting it on the next rewrite.
-      // If the disk log had torn/skipped lines we cannot trust "missing" as "deleted".
+      // missing from a non-empty disk log was removed/pruned by another process — drop it
+      // locally instead of resurrecting it on the next rewrite.
+      // 2026-12: a torn/bad line no longer switches eviction sync off completely. A bad line
+      // whose id is recoverable only exempts that id; bad lines without a recoverable id can
+      // hide at most `unknownBad` local traces (keep the newest, most likely a torn tail).
       let droppedMissing = 0
-      const diskTrusted = disk.length > 0 && !(Number(disk.skipped) > 0)
-      if (diskTrusted) {
-        const before = this.episodes.length
-        this.episodes = this.episodes.filter((ep) => seen.has(ep.id))
-        droppedMissing = before - this.episodes.length
-        if (droppedMissing > 0) {
-          this.byId = new Map(this.episodes.map((ep) => [ep.id, ep]))
-          this.bm25 = new Bm25Index()
-          for (const ep of this.episodes) this.bm25.add(ep.id, ep.text)
-          this._rebuildConceptIndex()
-          this.dirty = true
-          console.error(`[memory] 同步磁盘：移除 ${droppedMissing} 条本地多出的情节（已被其他进程/上次压缩淘汰）`)
+      if (disk.length > 0) {
+        const missing = this.episodes.filter((ep) => !seen.has(ep.id))
+        if (missing.length > 0) {
+          const badLines = Array.isArray(disk.badLines) ? disk.badLines : []
+          const badIds = new Set()
+          let unknownBad = 0
+          for (const line of badLines) {
+            const m = /"id"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(line)
+            if (!m) { unknownBad++; continue }
+            try { badIds.add(String(JSON.parse(`"${m[1]}"`))) } catch { unknownBad++ }
+          }
+          const keep = new Set(missing.filter((ep) => badIds.has(ep.id)).map((ep) => ep.id))
+          if (unknownBad > 0) {
+            const undecided = missing
+              .filter((ep) => !keep.has(ep.id))
+              .sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))
+              .slice(0, unknownBad)
+            for (const ep of undecided) keep.add(ep.id)
+          }
+          const dropped = missing.filter((ep) => !keep.has(ep.id))
+          droppedMissing = dropped.length
+          if (droppedMissing > 0) {
+            const gone = new Set(dropped.map((ep) => ep.id))
+            this.episodes = this.episodes.filter((ep) => !gone.has(ep.id))
+            this.byId = new Map(this.episodes.map((ep) => [ep.id, ep]))
+            this.bm25 = new Bm25Index()
+            for (const ep of this.episodes) this.bm25.add(ep.id, ep.text)
+            this._rebuildConceptIndex()
+            this.dirty = true
+            console.error(`[memory] 同步磁盘：移除 ${droppedMissing} 条本地多出的情节（已被其他进程/上次压缩淘汰）`)
+          }
         }
       }
       if (adopted > 0) {
@@ -1033,26 +1138,45 @@ export class MemoryStore {
   _syncConcepts() {
     const file = path.join(this.dir, 'concepts.json')
     withFileLock(file, () => {
+      const baseRaw = this._syncBase?.concepts
+      const diskExists = fs.existsSync(file)
       const onDisk = readJson(file, {})
       const disk = onDisk && typeof onDisk === 'object' && !Array.isArray(onDisk) ? onDisk : {}
-      for (const [name, rawNode] of Object.entries(disk)) {
-        if (!rawNode || typeof rawNode !== 'object') continue
-        const local = this.concepts.get(name)
-        if (!local) {
-          // 2026-11-16：别把刚清掉的噪声又从磁盘收回来
-          if (isNoiseConcept(name)) continue
-          // Phase 2.5 (C2): never re-adopt a discardable orphan node from disk (same rule
-          // _rebuildConceptIndex deletes with). Without this, every flush resurrected the
-          // concepts that forget()/load-time orphan cleanup had just removed.
-          if (!this._isProtectedConcept(name, rawNode)) continue
-          this.concepts.set(name, rawNode)
-          continue
+      // Fast path: nothing on disk changed since our last sync/load → our in-memory
+      // state is authoritative. This is what lets consolidation's decay (hot *= 0.5)
+      // and orphan pruning survive the flush instead of being undone by stale disk values.
+      const externallyChanged = diskExists && (baseRaw === undefined || !sameJson(disk, baseRaw))
+      if (externallyChanged) {
+        for (const [name, rawNode] of Object.entries(disk)) {
+          if (!rawNode || typeof rawNode !== 'object') continue
+          const local = this.concepts.get(name)
+          const baseNode = baseRaw && typeof baseRaw === 'object' ? baseRaw[name] : undefined
+          if (!local) {
+            // Local deliberately dropped it while the disk copy is unchanged → keep the deletion.
+            if (baseNode !== undefined && sameJson(rawNode, baseNode)) continue
+            // 2026-11-16：别把刚清掉的噪声又从磁盘收回来
+            if (isNoiseConcept(name)) continue
+            // Phase 2.5 (C2): never re-adopt a discardable orphan node from disk (same rule
+            // _rebuildConceptIndex deletes with). Without this, every flush resurrected the
+            // concepts that forget()/load-time orphan cleanup had just removed.
+            if (!this._isProtectedConcept(name, rawNode)) continue
+            this.concepts.set(name, rawNode)
+            continue
+          }
+          if (baseNode !== undefined && sameJson(rawNode, baseNode)) continue // disk unchanged → local (decayed) wins
+          if (baseNode !== undefined && sameJson(local, baseNode)) {
+            // local untouched → take the external update
+            this.concepts.set(name, rawNode)
+            continue
+          }
+          if (baseNode !== undefined) this.concepts.set(name, mergeConceptNode(local, rawNode, baseNode))
+          else this.concepts.set(name, mergeConceptNode(local, rawNode))
         }
-        this.concepts.set(name, mergeConceptNode(local, rawNode))
       }
       const out = {}
       for (const [name, node] of this.concepts) out[name] = node
       writeJson(file, out)
+      this._syncBase.concepts = cloneJson(out)
     })
   }
 
@@ -1060,21 +1184,52 @@ export class MemoryStore {
   _syncEdges() {
     const file = path.join(this.dir, 'edges.json')
     withFileLock(file, () => {
+      const baseRaw = this._syncBase?.edges
+      const diskExists = fs.existsSync(file)
       const onDisk = readJson(file, {})
+      const disk = onDisk && typeof onDisk === 'object' && !Array.isArray(onDisk) ? onDisk : {}
+      // 2026-12: three-way merge. Without it, monotone max() undid consolidation's
+      // synaptic scaling / sleep downscale (w *= 0.94) / weak-edge pruning on every flush.
+      const externallyChanged = diskExists && (baseRaw === undefined || !sameJson(disk, baseRaw))
       const valid = (a, b) => this.concepts.has(a) && this.concepts.has(b)
-      for (const [key, rawEdge] of Object.entries(onDisk && typeof onDisk === 'object' ? onDisk : {})) {
-        if (!rawEdge || typeof rawEdge !== 'object') continue
-        const [a, b] = key.split('\u0001')
-        if (!a || !b) continue
-        // Phase 2.5 (C2): never re-adopt an edge whose concept no longer exists.
-        if (!valid(a, b)) continue
-        const local = this.edges.get(key)
-        if (!local) {
-          this.edges.set(key, { w: clamp(Number(rawEdge.w ?? 0.2), 0, 1), count: Number(rawEdge.count ?? 1), at: Number(rawEdge.at ?? Date.now()) })
-        } else {
-          local.w = clamp(Math.max(Number(local.w ?? 0), Number(rawEdge.w ?? 0)), 0, 1)
-          local.count = Math.max(Number(local.count ?? 0), Number(rawEdge.count ?? 0))
-          local.at = Math.max(Number(local.at ?? 0), Number(rawEdge.at ?? 0))
+      if (externallyChanged) {
+        for (const [key, rawEdge] of Object.entries(disk)) {
+          if (!rawEdge || typeof rawEdge !== 'object') continue
+          const [a, b] = key.split('\u0001')
+          if (!a || !b) continue
+          // Phase 2.5 (C2): never re-adopt an edge whose concept no longer exists.
+          if (!valid(a, b)) continue
+          const baseEdge = baseRaw && typeof baseRaw === 'object' ? baseRaw[key] : undefined
+          const local = this.edges.get(key)
+          const diskW = clamp(Number(rawEdge.w ?? 0.2), 0, 1)
+          const diskCount = Number(rawEdge.count ?? 1)
+          const diskAt = Number(rawEdge.at ?? Date.now())
+          if (!local) {
+            // Local has no edge: either it was never here, or it was deleted/decayed away locally.
+            if (baseEdge === undefined) {
+              this.edges.set(key, { w: diskW, count: diskCount, at: diskAt })
+            } else if (!sameJson(rawEdge, baseEdge)) {
+              // Disk changed since base → the external (re)write is newer than the local deletion.
+              this.edges.set(key, { w: diskW, count: diskCount, at: diskAt })
+            }
+            // else: disk still holds the old value we deleted → keep the local deletion
+            continue
+          }
+          if (baseEdge === undefined) {
+            // No base for this key: conservative monotone union (old behavior).
+            local.w = clamp(Math.max(Number(local.w ?? 0), diskW), 0, 1)
+            local.count = Math.max(Number(local.count ?? 0), diskCount)
+            local.at = Math.max(Number(local.at ?? 0), diskAt)
+            continue
+          }
+          if (sameJson(rawEdge, baseEdge)) continue // disk unchanged → local (decayed) wins
+          const baseW = clamp(Number(baseEdge.w ?? 0), 0, 1)
+          const localW = clamp(Number(local.w ?? 0), 0, 1)
+          // w: one-sided change wins; both strengthening → max; any decay involved → min.
+          if (localW === baseW) local.w = diskW
+          else if (diskW !== baseW) local.w = (localW >= baseW && diskW >= baseW) ? Math.max(localW, diskW) : Math.min(localW, diskW)
+          local.count = Math.max(Number(local.count ?? 0), Number(baseEdge.count ?? 0), diskCount)
+          local.at = Math.max(Number(local.at ?? 0), diskAt)
         }
       }
       // Phase 2.5 (C2): drop local edges with either endpoint concept missing.
@@ -1086,6 +1241,7 @@ export class MemoryStore {
       const out = {}
       for (const [key, edge] of this.edges) out[key] = edge
       writeJson(file, out)
+      this._syncBase.edges = cloneJson(out)
     })
   }
 
@@ -1102,6 +1258,8 @@ export class MemoryStore {
   _syncSkills() {
     const file = path.join(this.dir, 'skills.json')
     withFileLock(file, () => {
+      const baseRaw = this._syncBase?.skills
+      const diskExists = fs.existsSync(file)
       const diskRaw = readJson(file, [])
       const disk = Array.isArray(diskRaw) ? diskRaw : []
       const rejected = this._rejectedSkillIds()
@@ -1110,19 +1268,41 @@ export class MemoryStore {
       // Disk rows are kept as the recovery source: remove the id from skill_rejections.json
       // and the next load restores the rule (pending still additionally needs its approval).
       const active = this.skills.filter((skill) => skill && typeof skill === 'object' && !rejected.has(skill.id))
+      const baseByKey = new Map()
+      if (Array.isArray(baseRaw)) {
+        for (const skill of baseRaw) if (skill && typeof skill === 'object') baseByKey.set(keyOf(skill), skill)
+      }
+      // Disk unchanged since our last sync → local memory (with failure deductions,
+      // extra rules, ...) is authoritative; only a real external write goes through merge.
+      const externallyChanged = diskExists && (baseRaw === undefined || !sameJson(disk, baseRaw))
       const merged = new Map()
       for (const skill of active) merged.set(keyOf(skill), skill)
-      for (const skill of disk) {
-        if (!skill || typeof skill !== 'object') continue
-        const key = keyOf(skill)
-        const local = merged.get(key)
-        if (!local) merged.set(key, skill)
-        else merged.set(key, mergeSkill(local, skill))
+      if (externallyChanged) {
+        for (const skill of disk) {
+          if (!skill || typeof skill !== 'object') continue
+          const key = keyOf(skill)
+          const local = merged.get(key)
+          if (!local) merged.set(key, skill)
+          else merged.set(key, mergeSkill(local, skill, baseByKey.get(key)))
+        }
+      } else {
+        // Disk unchanged → local memory is authoritative, but rows rejected by the
+        // owner stay on disk as the recovery source (deleting the id from
+        // skill_rejections.json restores them on next load).
+        for (const skill of disk) {
+          if (!skill || typeof skill !== 'object') continue
+          const key = keyOf(skill)
+          if (rejected.has(skill.id) && !merged.has(key)) merged.set(key, skill)
+        }
       }
       let out = [...merged.values()]
       if (out.length > 200) out = out.slice(out.length - 200)
-      this.skills = active
+      // 2026-12: keep the MERGED result. `this.skills = active` threw it away, so a rule
+      // another process added vanished from memory (and the next flush could drop it).
+      // Rejected ids stay on disk as the recovery source but never in active memory.
+      this.skills = out.filter((skill) => !rejected.has(skill.id))
       writeJson(file, out)
+      this._syncBase.skills = cloneJson(out)
     })
   }
 
@@ -1661,8 +1841,11 @@ export class MemoryStore {
       // Evidence must come from the cue or the graph; context only biases the rank.
       // 2026-11-08：门槛做成可调（默认 0.05 不变），方便离线做 A/B：
       //   CEREBRUM_LEX_FLOOR=0.02 就试更松的门槛，看"办事类旧情节"能不能回来
-      if (cueSim < 0.10 && spreadScore < 0.12 && lexNorm < LEX_FLOOR
-        && !(CS_WEIGHT > 0 && csNorm.has(ep.id))) continue
+      // 2026-12: in pass/pool mode CS_WEIGHT is 0 by design, yet a summary hit must
+      // still clear the encoding-specificity gate (otherwise it never reaches the
+      // pass slots / pool ordering). CS_CHANNEL + a csNorm hit is the eligibility.
+      const csEligible = CS_CHANNEL && csNorm.has(ep.id) && (CS_WEIGHT > 0 || CS_MODE === 'pass' || CS_MODE === 'pool')
+      if (cueSim < 0.10 && spreadScore < 0.12 && lexNorm < LEX_FLOOR && !csEligible) continue
       // A trace with almost no availability needs a strong cue: old memories are
       // recoverable, but not from a vague hint (encoding specificity).
       if (retention < 0.08 && similarity < 0.22 && spreadScore < 0.3) continue
@@ -1780,17 +1963,28 @@ export class MemoryStore {
       // Retrieval strengthens the winner; a close competitor is suppressed instead
       // (retrieval-induced forgetting). Far competitors are left untouched — a
       // retrieval is not a rehearsal of everything that was merely considered.
-      this._rehearse(picked[0].episode, now)
-      for (let i = 1; i < picked.length; i++) {
+      // 2026-12: pass/KEYPASS can move a lower-activation hit to picked[0]. The champion
+      // for reinforcement/suppression is the HIGHEST-activation hit actually picked, so a
+      // low-score pass entry can no longer suppress the real top scorer.
+      let champion = picked[0]
+      for (const hit of picked) if (hit.activation > champion.activation) champion = hit
+      this._rehearse(champion.episode, now)
+      for (let i = 0; i < picked.length; i++) {
         const hit = picked[i]
-        if (hit.activation >= picked[0].activation * 0.9) {
+        if (hit === champion) continue
+        if (hit.activation >= champion.activation * 0.9) {
           // Suppression acts on the trace's stability, not a cosmetic score.
           hit.episode.stability = Math.max(0.25, hit.episode.stability * 0.96)
           hit.episode.strength = clamp(0.3 + 0.7 * Math.min(1, Math.log1p(hit.episode.stability) / Math.log1p(365)))
+          // 2026-12: persist the suppression (review log + touched revision). It used to be
+          // memory-only and silently reverted on restart. (No dirty=true here: the review log
+          // is replayed on load and is the design's append-only path for recall-time changes.)
+          this._touch(hit.episode, now)
+          this._recordReview(hit.episode, 'suppress', now)
         }
       }
       // Context reinstatement closes the loop: the next retrieval starts here.
-      const top = picked[0].episode
+      const top = champion.episode
       if (top?.context) this.prevContext = reinstateContext(this.prevContext, top.context, { k: this.encoder.k })
     }
     this.stats.recalls++
@@ -1973,8 +2167,11 @@ export class MemoryStore {
    * is a temporal context, so this only reflects the edited content.
    */
   _refreshTextDerived(ep, oldConcepts) {
+    // 2026-12: a historical episode keeps ITS OWN temporal context — never the current
+    // session's this.prevContext (that teleported old memories into "now").
+    const priorContext = ep.context && ep.context.size > 0 ? ep.context : null
     ep.code = this.encoder.encode(ep.text)
-    ep.context = updateContext(this.prevContext, ep.code, { k: this.encoder.k })
+    ep.context = updateContext(priorContext, ep.code, { k: this.encoder.k })
     ep.concepts = this._deriveConcepts(ep.text)
     this.bm25.remove(ep.id)
     this.bm25.add(ep.id, ep.text)
@@ -2270,7 +2467,14 @@ export class MemoryStore {
       return { ep, keep }
     })
     scored.sort((a, b) => b.keep - a.keep)
-    const keepCount = Math.max(0, Math.floor(this.maxEpisodes * 0.9) - pinned.length)
+    // 2026-12: pinned (resident / elevated / schema) is never evicted, but when pinned
+    // alone exceeds the 0.9×max target the old formula gave ordinary memories zero slots
+    // and wiped them all. Give ordinary memories a small reserve that pinned overflow
+    // cannot wipe (up to what actually exists).
+    const target = Math.floor(this.maxEpisodes * 0.9)
+    const reserve = Math.max(1, Math.floor(this.maxEpisodes * 0.05))
+    const budget = Math.max(target - pinned.length, reserve)
+    const keepCount = Math.min(scored.length, Math.max(0, budget))
     const kept = scored.slice(0, keepCount).map(({ ep }) => ep)
     const dropped = scored.slice(keepCount)
     // Phase 2.5 (C1): remember what this process dropped so _adoptDiskEpisodes never revives it
@@ -2297,8 +2501,12 @@ export class MemoryStore {
     this.byId = new Map(this.episodes.map((ep) => [ep.id, ep]))
     for (const id of dropped.map(({ ep }) => ep.id)) this.bm25.remove(id)
     this._rebuildConceptIndex()
-    this.dirty = true
-    this.stats.pruned += dropped.length
+    // Nothing evicted → no state change, no dirty flag. Previously dirty=true was set
+    // unconditionally, so an over-target store rewrote the full log on every flush.
+    if (dropped.length > 0) {
+      this.dirty = true
+      this.stats.pruned += dropped.length
+    }
     return dropped.map(({ ep }) => ep.id)
   }
 
@@ -2445,7 +2653,12 @@ export class MemoryStore {
       const set = new Set(Array.isArray(list) ? list : [])
       this._apprCache = { mtime, set }
       return set
-    } catch {
+    } catch (error) {
+      // 2026-12: file deleted → hot rollback; do not keep serving the stale cached set.
+      if (error?.code === 'ENOENT') {
+        this._apprCache = null
+        return new Set()
+      }
       return this._apprCache?.set ?? new Set()
     }
   }
@@ -2460,7 +2673,12 @@ export class MemoryStore {
       const set = new Set(Array.isArray(list) ? list : [])
       this._demoteCache = { mtime, set }
       return set
-    } catch {
+    } catch (error) {
+      // 2026-12: file deleted → hot rollback; do not keep serving the stale cached set.
+      if (error?.code === 'ENOENT') {
+        this._demoteCache = null
+        return new Set()
+      }
       return this._demoteCache?.set ?? new Set()
     }
   }
@@ -2482,7 +2700,12 @@ export class MemoryStore {
       }
       this._elevCache = { mtime, set }
       return set
-    } catch {
+    } catch (error) {
+      // 2026-12: file deleted → hot rollback; do not keep serving the stale cached set.
+      if (error?.code === 'ENOENT') {
+        this._elevCache = null
+        return new Set()
+      }
       return this._elevCache?.set ?? new Set()
     }
   }

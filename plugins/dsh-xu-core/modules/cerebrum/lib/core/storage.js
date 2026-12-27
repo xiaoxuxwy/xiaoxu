@@ -85,7 +85,18 @@ export const corruptInfo = (file) => corruptFiles.get(path.resolve(file)) ?? nul
 export const clearCorrupt = (file) => corruptFiles.delete(path.resolve(file))
 
 const assertWritable = (file) => {
-  const info = corruptFiles.get(path.resolve(file))
+  const key = path.resolve(file)
+  let info = corruptFiles.get(key)
+  if (info) {
+    // The corrupt original is gone (owner deleted it): there is nothing left to
+    // protect, so forget the mark and let the path be written again.
+    let stillThere = true
+    try { fs.statSync(file) } catch (error) { if (error?.code === 'ENOENT') stillThere = false }
+    if (!stillThere) {
+      corruptFiles.delete(key)
+      info = null
+    }
+  }
   if (info) {
     const error = new Error(`[storage] 拒绝覆盖损坏文件 ${path.basename(file)}（损坏备份：${info.backup ? path.basename(info.backup) : '无'}；请先修复/恢复原文件）`)
     error.code = 'ECORRUPT'
@@ -110,7 +121,10 @@ const assertWritable = (file) => {
     const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
     JSON.parse(raw)
     healthy = true
-  } catch { healthy = false }
+  } catch (error) {
+    // A missing original (ENOENT) cannot be overwritten — the owner cleared it.
+    healthy = error?.code === 'ENOENT'
+  }
   if (healthy) return
   const error = new Error(`[storage] 拒绝覆盖损坏文件 ${path.basename(file)}（发现 .corrupt-* 备份且原文件仍不可解析；请先修复/恢复原文件）`)
   error.code = 'ECORRUPT'
@@ -123,22 +137,35 @@ export const readJson = (file, fallback) => {
   try {
     raw = fs.readFileSync(file, 'utf8')
   } catch (error) {
-    if (error?.code === 'ENOENT') return fallback // absent = legitimately empty
+    if (error?.code === 'ENOENT') {
+      corruptFiles.delete(path.resolve(file)) // removed original: stale corrupt mark must not block writes
+      return fallback // absent = legitimately empty
+    }
     markCorrupt(file, null, error)
     return fallback
   }
-  if (raw.trim().length === 0) {
+  const text = raw.replace(/^\uFEFF/, '')
+  if (text.trim().length === 0) {
     markCorrupt(file, raw, new Error('empty file'))
     return fallback
   }
+  let value
   try {
-    const value = JSON.parse(raw)
-    corruptFiles.delete(path.resolve(file))
-    return value
+    value = JSON.parse(text)
   } catch (error) {
     markCorrupt(file, raw, error)
     return fallback
   }
+  // Type check driven by the caller's fallback container shape: a state file
+  // that parses to the wrong top-level type is corruption, not data.
+  const expectArray = Array.isArray(fallback)
+  const expectObject = isPlainObject(fallback)
+  if ((expectArray && !Array.isArray(value)) || (expectObject && !isPlainObject(value))) {
+    markCorrupt(file, raw, new Error(`wrong JSON type: expected ${expectArray ? 'array' : 'object'}`))
+    return fallback
+  }
+  corruptFiles.delete(path.resolve(file))
+  return value
 }
 
 /**
@@ -334,8 +361,10 @@ export const withFileLock = (file, fn, { timeoutMs = 5000, staleMs = 15000 } = {
 
 export const atomicWrite = (file, text) => {
   ensureDir(path.dirname(file))
-  assertWritable(file)
   return withFileLock(file, () => {
+    // Checked INSIDE the lock so a corrupt mark registered by a concurrent
+    // reader cannot slip in between the check and the rename.
+    assertWritable(file)
     const tmp = `${file}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`
     try {
       fs.writeFileSync(tmp, text, 'utf8')
@@ -358,17 +387,22 @@ export const readJsonl = (file) => {
     return []
   }
   const out = []
+  const badLines = []
   let skipped = 0
-  for (const line of raw.split('\n')) {
+  for (const line of raw.replace(/^\uFEFF/, '').split('\n')) {
     const trimmed = line.trim()
     if (trimmed.length === 0) continue
     try {
       out.push(JSON.parse(trimmed))
     } catch {
       skipped++
+      badLines.push(line)
     }
   }
-  if (skipped > 0) out.skipped = skipped
+  if (skipped > 0) {
+    out.skipped = skipped
+    out.badLines = badLines
+  }
   return out
 }
 
@@ -389,7 +423,26 @@ export class JsonlLog {
     ensureDir(path.dirname(this.file))
     const line = JSON.stringify(item)
     withFileLock(this.file, () => {
-      fs.appendFileSync(this.file, `${line}\n`, 'utf8')
+      // A torn last line (no trailing \n) would glue the new record onto the
+      // garbage and make the whole appended JSONL line unparseable. Terminate
+      // the old tail first, then append our own complete line.
+      let prefix = ''
+      try {
+        const stat = fs.statSync(this.file)
+        if (stat.size > 0) {
+          const fd = fs.openSync(this.file, 'r')
+          try {
+            const last = Buffer.alloc(1)
+            fs.readSync(fd, last, 0, 1, stat.size - 1)
+            if (last[0] !== 0x0a) prefix = '\n'
+          } finally {
+            fs.closeSync(fd)
+          }
+        }
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error
+      }
+      fs.appendFileSync(this.file, `${prefix}${line}\n`, 'utf8')
     })
     this.items.push(item)
     return item

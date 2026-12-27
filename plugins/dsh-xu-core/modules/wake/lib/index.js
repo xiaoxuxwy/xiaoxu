@@ -257,8 +257,9 @@ function setAlarmText(state, sessionId, text) {
 // 阿拉伯数字 | 复合中文（十二 / 二十 / 三十五）| 单字中文
 const ALARM_NUM = '(\\d{1,3}|[一二两三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])'
 // 「过 N 分」「再等 N 分钟」「N 分钟后」「N 分之后」
+// C28：数字两侧不能紧贴小数点/数字 —— 「1.5 分钟后」不能被误抓成「5 分钟后」
 const ALARM_TIME_RE = new RegExp(
-  `(?:过|再等|等)\\s*${ALARM_NUM}\\s*分(?:钟)?|${ALARM_NUM}\\s*分(?:钟)?\\s*(?:后|之后)`,
+  `(?:过|再等|等)\\s*(?<![\\d.])${ALARM_NUM}(?![.\\d])\\s*分(?:钟)?|(?<![\\d.])${ALARM_NUM}(?![.\\d])\\s*分(?:钟)?\\s*(?:后|之后)`,
 )
 // 光有时间不够，还得有动作——否则「那两分钟后我就凉了」也会被挂
 const ALARM_ACT_RE = /(看|查|试|确认|检查|回来|回头|再看|再试|结果)/
@@ -302,6 +303,8 @@ export function detectAlarm(text) {
   for (const sentence of sentences) {
     const time = ALARM_TIME_RE.exec(sentence)
     if (!time) continue
+    // 再兜一层：「1 . 5 分钟后」这种带空格的小数，紧邻的前缀是小数点就跳过
+    if (/[.．]\s*$/.test(sentence.slice(0, time.index))) continue
     if (!ALARM_ACT_RE.test(sentence)) continue
     const minutes = alarmNumber(time[1] ?? time[2])
     if (!Number.isFinite(minutes) || minutes <= 0) continue
@@ -386,20 +389,28 @@ export function makeAlarmHandlers(services) {
         ? { kind: 'session', sessionId: mounted.sessionId }
         : { kind: 'session', sessionId }
 
-      await schedule.create(
-        {
-          title: `自挂闹钟：${minutes} 分钟后再看`,
-          prompt: alarmBuildPrompt(minutes, hit.sentence),
-          timing: { kind: 'after', after_seconds: minutes * 60 },
-          target,
-        },
-        sessionId,
-      )
+      // C28：先占一个每小时限流名额，再 await create；并发的另一轮不能同时穿过检查。
+      // create 抛错就释放名额（同轮可重试）；成功后占位保留。
+      state.firedAt.push(now)
+      try {
+        await schedule.create(
+          {
+            title: `自挂闹钟：${minutes} 分钟后再看`,
+            prompt: alarmBuildPrompt(minutes, hit.sentence),
+            timing: { kind: 'after', after_seconds: minutes * 60 },
+            target,
+          },
+          sessionId,
+        )
+      } catch (e) {
+        const i = state.firedAt.lastIndexOf(now)
+        if (i >= 0) state.firedAt.splice(i, 1)
+        return
+      }
       // Phase 2.5: armed 只在挂成功后才记（以前先 add 后 create，create 抛错会永久挡住同轮重试）。
       // 有界：> 500 时删最旧（LRU），不再整表 clear（整表清会让刚挂过的轮次可重挂）。
       state.armed.add(key)
       while (state.armed.size > ALARM_MAX_ARMED_KEYS) state.armed.delete(state.armed.values().next().value)
-      state.firedAt.push(now)
     } catch {
       // 吞掉：插件绝不能把正常轮次搞挂
     }
@@ -473,7 +484,9 @@ function settings() {
     return broken(detail)
   }
   return {
-    enabled: base.enabled !== false,
+    // C25：文件里缺 enabled 字段按关闭处理（与 DEFAULT_SETTINGS.enabled=false、坏配置关闭一致）；
+    // 只有显式 true 才开，不再让残缺配置静默自唤醒。
+    enabled: base.enabled === true,
     self: { ...DEFAULT_SETTINGS.self, ...(base.self || {}) },
     owner: { ...DEFAULT_SETTINGS.owner, ...(base.owner || {}) },
     // 2026-12-20（A-11）：设置里手动填的 + memory/inner/holidays-cn.json 可配置表
@@ -488,15 +501,27 @@ function ymd(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/** 某个时刻是否落在一条禁用里 */
+/** 某个时刻是否落在一条禁用里。
+ *  C26：跨午夜（from > to）且指定了 date 时，date 指的是「这一夜开始的日期」，
+ *  后半段（次日 00:00 到 to）仍属于 date 那条，不能在零点失效。 */
 function inBlackout(d, b) {
   if (!b) return false
-  if (b.date && String(b.date) !== ymd(d)) return false
   const a = hhmm(b.from)
   const z = hhmm(b.to)
   if (a === null || z === null) return false
   const m = d.getHours() * 60 + d.getMinutes()
-  return a <= z ? m >= a && m < z : m >= a || m < z
+  const date = b.date ? String(b.date) : ''
+  if (a > z) {
+    if (m >= a) return !date || date === ymd(d)
+    if (m < z) {
+      if (!date) return true
+      const prev = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1)
+      return date === ymd(prev)
+    }
+    return false
+  }
+  if (date && date !== ymd(d)) return false
+  return m >= a && m < z
 }
 
 /** 2026-12-20：解析记录时间。带 Z / ±HH:MM 的按绝对时刻；无时区的旧格式（"2026-11-29T00:31:31"）按本地时间。
@@ -571,7 +596,8 @@ function canWake(nowInput = new Date()) {
   if (!valid.length) {
     return { allowed: false, reason: `${rule === 'owner' ? '用户指定' : '自动'}窗口没配有效时间窗`, rule }
   }
-  if (!valid.some((w) => inWindow(now, w))) {
+  const matchedWindow = valid.find((w) => inWindow(now, w))
+  if (!matchedWindow) {
     return {
       allowed: false,
       reason: `不在${rule === 'owner' ? '用户指定' : '自动'}窗口内（${valid.map((w) => `${w.from}–${w.to}`).join(' / ')}）`,
@@ -584,7 +610,9 @@ function canWake(nowInput = new Date()) {
 
   if (!(maxPerDay > 0)) return { allowed: false, reason: '每日上限是 0，不允许醒', rule, maxPerDay }
   const rows = loadLog()
-  const tk = todayKey(now)
+  // C27：跨午夜窗口里「一天」从窗口起点算（18:00–09:00 的一夜算同一天），
+  // maxPerDay 与连续 idle 熔断都不会在 00:00 被清零解封。
+  const tk = wakeDayKey(now, matchedWindow)
   const today = rows.filter((r) => dayKey(r.at) === tk)
   if (today.length >= maxPerDay) {
     return { allowed: false, reason: `今天已醒 ${today.length} 次，到上限 ${maxPerDay}`, rule, todayCount: today.length, maxPerDay }
@@ -697,7 +725,30 @@ function peakPhase(dInput = new Date(), s = settings()) {
 function hhmm(s) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '').trim())
   if (!m) return null
-  return Number(m[1]) * 60 + Number(m[2])
+  const h = Number(m[1])
+  const mi = Number(m[2])
+  // C26：值域校验，25:99 / 24:00 之类不算合法时间
+  if (h < 0 || h > 23 || mi < 0 || mi > 59) return null
+  return h * 60 + mi
+}
+
+/** C27：自唤醒「一天」的日期键。跨午夜窗口在凌晨段（m < to）仍归前一天（窗口起点那天）。 */
+function wakeDayKey(now, win) {
+  const a = hhmm(win && win.from)
+  const b = hhmm(win && win.to)
+  if (a !== null && b !== null && a > b) {
+    const m = now.getHours() * 60 + now.getMinutes()
+    if (m < b) return ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
+  }
+  return ymd(now)
+}
+
+/** snapshot 展示用：当前时刻命中的生效窗口（owner 优先，其次 self）；没有就 null。 */
+function activeWindowOf(s, now) {
+  let wins = []
+  if (s.owner && s.owner.enabled) wins = [{ from: s.owner.from, to: s.owner.to }]
+  else if (s.self && s.self.enabled && Array.isArray(s.self.windows)) wins = s.self.windows
+  return wins.find((w) => w && inWindow(now, w)) || null
 }
 
 function inWindow(d, win) {
@@ -717,7 +768,10 @@ function snapshot() {
   const dropped = all.length - rows.length
   const s = settings()
   const now = new Date()
-  const tk = todayKey(now)
+  const tk = (() => {
+    const w = activeWindowOf(s, now)
+    return w ? wakeDayKey(now, w) : todayKey(now)
+  })()
   const today = rows.filter((r) => dayKey(r.at) === tk)
 
   // 最近 7 天（含今天）
@@ -742,8 +796,8 @@ function snapshot() {
 
   // 连续 idle（从最新往回数）
   let idleRun = 0
-  for (let i = rows.length - 1; i >= 0; i--) {
-    if (rows[i].idle) idleRun++
+  for (let i = today.length - 1; i >= 0; i--) {
+    if (today[i].idle) idleRun++
     else break
   }
   // 2026-12-20 加：最近一条记录的时间（用来一眼看出「自唤醒停了多久」）
@@ -1590,4 +1644,5 @@ export {
   canWake, snapshot, todayKey, dayKey, parseAt, localIso, peakPhase, settings,
   readFree, writeFree, renderFree, stopFree, startFree, checkNextAt,
   readMount, alarmIds as readAlarmList, readHolidayTable, DEFAULT_FREE_MINUTES, createAlarmState,
+  hhmm, inWindow, inBlackout, wakeDayKey,
 }

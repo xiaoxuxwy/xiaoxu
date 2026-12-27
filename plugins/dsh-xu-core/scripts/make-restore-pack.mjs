@@ -206,7 +206,7 @@ function collectCodeFiles(dir, prefix, out) {
 // ---------- text counts (never copies data) ----------
 
 function scanJsonl(p) {
-  const text = fs.readFileSync(p, 'utf8')
+  const text = fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '')
   let lines = 0
   let parsed = 0
   let bad = 0
@@ -230,7 +230,7 @@ function scanJsonl(p) {
 
 function lineCount(p) {
   let n = 0
-  for (const raw of fs.readFileSync(p, 'utf8').split(/\r?\n/)) if (raw.trim()) n += 1
+  for (const raw of fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)) if (raw.trim()) n += 1
   return n
 }
 
@@ -252,6 +252,26 @@ function pickProfileDir(dshHomeAbs, explicit) {
   if (dirs.length === 1) return { dir: path.join(profiles, dirs[0]), notes: [] }
   if (dirs.length === 0) return { dir: '', notes: ['profiles 下没有 profile 目录：' + profiles] }
   return { dir: '', notes: ['profiles 下有多个 profile（' + dirs.join(', ') + '），未指定 --profile-dir → 不写 profile 快照'] }
+}
+
+// 依赖规格写进 profile-metadata.json 前脱敏：裸版本范围/别名原样；
+// URL/git 规格去掉 userinfo、query、fragment（可能含 token / 私仓凭据 / commit hash）。
+export function redactDependencySpec(value) {
+  const s = String(value == null ? '' : value).trim()
+  if (!s) return s
+  const urlLike = /^(?:git\+|git:|https?:|ssh:|file:|github:|gitlab:|bitbucket:|git@)/i.test(s) || s.includes('://')
+  if (!urlLike) return s
+  if (/^file:/i.test(s)) return 'file:***'
+  if (/^(?:github|gitlab|bitbucket):/i.test(s) || /^git@[^:]+:/i.test(s)) return s.replace(/[?#].*$/, '')
+  try {
+    const u = new URL(s)
+    if (u.username || u.password) { u.username = '***'; u.password = '' }
+    u.search = ''
+    u.hash = ''
+    return u.toString()
+  } catch {
+    return s.replace(/[?#].*$/, '').replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, '$1***@')
+  }
 }
 
 function buildProfileMetadata(profileDir, dshHomeAbs, pickNotes) {
@@ -279,7 +299,7 @@ function buildProfileMetadata(profileDir, dshHomeAbs, pickNotes) {
     meta.bundles = Array.isArray(bundles) ? bundles : null
     const deps = j && j.dependencies && typeof j.dependencies === 'object' ? j.dependencies : {}
     for (const [k, v] of Object.entries(deps)) {
-      if (k.startsWith('dsh-') || k.includes('xu-core')) meta.dshDependencies[k] = String(v)
+      if (k.startsWith('dsh-') || k.includes('xu-core')) meta.dshDependencies[k] = redactDependencySpec(v)
     }
   }
 

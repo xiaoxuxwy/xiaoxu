@@ -23,13 +23,41 @@ const CHECK_PY = process.env.XU_CORE_HEALTH_SCRIPT || path.join(PKG_ROOT, 'scrip
 
 export const HEALTH_ROUTE = '/api/dsh-health/status'
 
+function quoteCmd(value) {
+  return `"${String(value).replace(/"/g, '""')}"`
+}
+
+/** C30：execFile 在 Windows 上不能直接起 .cmd/.bat 包装器（Node 抛 EINVAL）。
+ *  这里的参数全是固定开关和脚本路径；路径含 cmd 会展开/截断的字符就拒绝，不冒险拼命令行。 */
+function buildInvocation(py, args) {
+  if (/\.(cmd|bat)$/i.test(py)) {
+    const parts = [py, ...args]
+    if (parts.some((v) => /[%"!\r\n]/.test(String(v)))) return null
+    const line = parts.map(quoteCmd).join(' ')
+    return {
+      file: process.env.ComSpec || 'cmd.exe',
+      argv: ['/d', '/s', '/c', `"${line}"`],
+      windowsVerbatimArguments: true,
+    }
+  }
+  return { file: py, argv: args }
+}
+
 /** 跑一次体检，返回 {ok, rows, bad, warn, at} 或 {ok:false, error}。 */
 function runCheck() {
   return new Promise((resolve) => {
+    const inv = buildInvocation(resolvePython(), ['-B', '-X', 'utf8', CHECK_PY, '--json'])
+    if (!inv) {
+      resolve({ ok: false, error: 'Python 包装器/脚本路径含 cmd.exe 会展开或截断的字符' })
+      return
+    }
     execFile(
-      resolvePython(),
-        ['-B', '-X', 'utf8', CHECK_PY, '--json'],
-      { timeout: 180000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      inv.file,
+      inv.argv,
+      {
+        timeout: 180000, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
+        ...(inv.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+      },
       (err, stdout) => {
         if (err) {
           resolve({ ok: false, error: String((err && err.message) || err).slice(0, 300) })

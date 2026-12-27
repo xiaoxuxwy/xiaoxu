@@ -1,7 +1,9 @@
 # dsh-xu-core (`Xu-Core`)
 
-> 面向 DSH（DeepSeek Harness）的本地优先认知记忆、节律唤醒与工程自检核心插件包（`v0.4.0` 公共版）。
+> 面向 DSH（DeepSeek Harness）的本地优先认知记忆、节律唤醒与工程自检核心插件包（`v0.5.1` 修复版）。
 
+
+> **v0.5.0 是一次缺陷修复发布**（v0.5.1 仅同步本 README 与版本号，代码相同）：按 0.4.0 全量源码体检清单修掉 5 条 P0、39 条 P1（另 5 条部分修复、2 条暂缓）；逐条说明与升级注意见 [CHANGELOG.md](CHANGELOG.md)。升级前请读「Changed」——5-HT 在失败后可跌破 0.45 红线、旧 wake 配置缺 `enabled` 视作关闭、`ownerGate` 缺 cwd 改拒绝。
 ---
 
 ## 一句话定位
@@ -20,7 +22,7 @@
 
 | 组件 | 版本要求 | 说明 |
 |---|---|---|
-| **DSH** | `^0.3.0-rc.2` | 公共版 `0.4.0` 仅针对 `DSH 0.3.0-rc.2` 完成实测验证 |
+| **DSH** | `^0.3.0-rc.2` | `0.5.1`（含 0.5.0 修复）针对 `DSH 0.3.0-rc.2` 完成实测验证；0.4.0 为同一引擎线 |
 | **Node.js** | `>=20` | 可直接使用 DSH 内置运行时（`DSH_NODE_EXECUTABLE` 配合 `ELECTRON_RUN_AS_NODE=1`） |
 | **Python** | `3.10+`（**100% 标准库**） | 无需安装任何第三方 `pip` 依赖（`requirements.txt` 仅含标准库说明） |
 
@@ -71,7 +73,7 @@ JavaScript 宿主模块（`lib/shared/paths.js`）与 Windows 封装脚本（`sc
 cd "$env:USERPROFILE\.dsh\profiles\desktop"
 npm install dsh-xu-core
 # 或使用打包产物：
-# npm install /path/to/dsh-xu-core-0.4.0.tgz
+# npm install /path/to/dsh-xu-core-0.5.1.tgz
 ```
 
 **方式 B：从本地源码目录链接（开发 / 离线部署）**

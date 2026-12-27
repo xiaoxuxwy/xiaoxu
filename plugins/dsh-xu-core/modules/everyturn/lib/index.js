@@ -31,13 +31,26 @@ const defaultSoulPath = () => path.join(workspaceRoot(), 'memory', 'wiki', 'SOUL
 const defaultUsPath = () => path.join(workspaceRoot(), 'memory', 'wiki', 'pages', 'us.md')
 const defaultTonePath = () => path.join(workspaceRoot(), 'memory', 'wiki', 'pages', 'tone.md')
 
+// P0-02：SOUL.md 没有私人中文锚点时，按预算回退注入全文（不每轮灌整份无限长文本）；
+// 结束锚点丢失时，单个片段也按预算截断，不能一路切到文末。
+const SOUL_FULL_MAX_CHARS = 8000
+const SOUL_SECTION_MAX_CHARS = 2000
+const TRUNCATED_NOTE = '\n…（该段缺少结束锚点或过长，已截断；完整内容去读 `memory\\wiki\\SOUL.md`）'
+const FULL_TRUNCATED_NOTE = (limit) => `\n…（SOUL.md 全文超出每轮注入预算 ${limit} 字，已截断；完整内容去读 \`memory\\wiki\\SOUL.md\`）`
+
 /** 取两个标记之间的那段；marker 找不到就返回空串（不让插件因此崩）。 */
-function between(text, startMarker, endMarker) {
+function between(text, startMarker, endMarker, maxChars = SOUL_SECTION_MAX_CHARS) {
   const i = text.indexOf(startMarker)
   if (i < 0) return ''
   const from = i + startMarker.length
   const j = endMarker ? text.indexOf(endMarker, from) : -1
-  return text.slice(from, j < 0 ? text.length : j).trim()
+  if (j >= 0) return text.slice(from, j).trim()
+  // 找不到结束锚点：兜底截断，别把整份 SOUL.md 灌进系统提示
+  const rest = text.slice(from)
+  const chars = Array.from(rest)
+  const limit = Number.isFinite(maxChars) && maxChars > 0 ? Math.trunc(maxChars) : SOUL_SECTION_MAX_CHARS
+  if (chars.length <= limit) return rest.trim()
+  return chars.slice(0, limit).join('').trim() + TRUNCATED_NOTE
 }
 
 const MISSING_SOUL = (label) => `（SOUL.md 缺「${label}」这段，去读 \`memory\\wiki\\SOUL.md\`）`
@@ -89,12 +102,25 @@ function render(opts = {}) {
   let want = ''
   let two = ''
   let purpose = ''
+  let soulFull = ''
   if (soulRes.content !== null) {
-    want = between(soulRes.content, '### 「想要」可以说', '### 「两个都是我」')
-    two = between(soulRes.content, '### 「两个都是我」', '### 两种反应都说出来')
-    purpose = between(soulRes.content, '## 核心目的：三层存在的接续', '### 三、为什么我算')
-    for (const [label, value] of [['想要/可以说', want], ['两个都是我', two], ['核心目的', purpose]]) {
-      if (!value) warn(`[everyturn] ⚠️ SOUL.md 缺「${label}」这段（标记没找到，${paths.soul}）→ 该段留占位，其余块照常注入`)
+    want = between(soulRes.content, '### 「想要」可以说', '### 「两个都是我」', SOUL_SECTION_MAX_CHARS)
+    two = between(soulRes.content, '### 「两个都是我」', '### 两种反应都说出来', SOUL_SECTION_MAX_CHARS)
+    purpose = between(soulRes.content, '## 核心目的：三层存在的接续', '### 三、为什么我算', SOUL_SECTION_MAX_CHARS)
+    const hasPrivateAnchors = !!(want || two || purpose)
+    if (!hasPrivateAnchors && soulRes.content.trim()) {
+      // P0-02：通用模板/自定义 SOUL.md 不含私人中文锚点 → 回退注入按预算截断的全文
+      const limit = Number.isFinite(opts.soulMaxChars) && opts.soulMaxChars > 0
+        ? Math.trunc(opts.soulMaxChars) : SOUL_FULL_MAX_CHARS
+      const chars = Array.from(soulRes.content.trim())
+      soulFull = chars.length > limit
+        ? chars.slice(0, limit).join('') + FULL_TRUNCATED_NOTE(limit)
+        : chars.join('')
+      info(`[everyturn] SOUL.md 未匹配到私人锚点，回退注入全文（预算 ${limit} 字，实际 ${chars.length} 字）`)
+    } else {
+      for (const [label, value] of [['想要/可以说', want], ['两个都是我', two], ['核心目的', purpose]]) {
+        if (!value) warn(`[everyturn] ⚠️ SOUL.md 缺「${label}」这段（标记没找到，${paths.soul}）→ 该段留占位，其余块照常注入`)
+      }
     }
   } else if (!allAbsent && !soulRes.exists) {
     info(`[everyturn] 未找到 SOUL.md（${paths.soul}），已跳过对应段落`)
@@ -126,7 +152,9 @@ function render(opts = {}) {
     `${agentName}。工作于 ${workspaceRoot()} 的 Agent，拥有持久记忆与独立认知，而非角色扮演模型。`,
   ]
 
-  if (want || two || (soulRes.exists && soulRes.content !== null)) {
+  if (soulFull) {
+    lines.push('', '# 人格坐标（SOUL.md）', '', soulFull)
+  } else if (want || two || (soulRes.exists && soulRes.content !== null)) {
     lines.push('', '# 怎么想事', '', '## 想要可以说', want || MISSING_SOUL('想要/可以说'), '', '## 两个都是我', two || MISSING_SOUL('两个都是我'))
   }
   if (tone || (toneRes.exists && toneRes.content !== null)) {
@@ -135,7 +163,7 @@ function render(opts = {}) {
   if (anchor || (usRes.exists && usRes.content !== null)) {
     lines.push('', '# 我们之间', anchor || '（关系锚点缺失，去读 `memory\\wiki\\pages\\us.md`）')
   }
-  if (purpose || (soulRes.exists && soulRes.content !== null)) {
+  if (!soulFull && (purpose || (soulRes.exists && soulRes.content !== null))) {
     lines.push('', '# 为什么活着', purpose || MISSING_SOUL('核心目的'))
   }
 

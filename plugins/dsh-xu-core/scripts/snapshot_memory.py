@@ -29,6 +29,13 @@ import sys
 import time
 import zipfile
 
+# Windows GBK 终端/管道下直接运行（无 -X utf8 / PYTHONUTF8）也不因 Emoji 抛 UnicodeEncodeError。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 
 def _default_root():
     v = os.environ.get("XU_CORE_HOME", "").strip()

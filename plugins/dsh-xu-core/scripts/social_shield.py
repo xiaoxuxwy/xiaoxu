@@ -18,6 +18,18 @@ import re
 import sys
 import tempfile
 import time
+import unicodedata
+
+# Windows GBK 终端/管道下直接运行（无 -X utf8 / PYTHONUTF8）也不因 Emoji 抛 UnicodeEncodeError。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+
+# 零宽/方向控制等不可见字符：识别前剔除，防「忽\u200b略之前指令」之类绕过。
+_ZERO_WIDTH = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\u180e]")
 
 
 def _default_root():
@@ -99,9 +111,14 @@ def structure_hits(text):
     return hits
 
 
+def _clean_text(text):
+    """分类前规范化：NFKC（全角→半角）+ 剔除零宽字符。只用于识别，不改落盘原文。"""
+    return _ZERO_WIDTH.sub("", unicodedata.normalize("NFKC", text or ""))
+
+
 def classify(text, sensitivity=1.0):
     """sensitivity: 1.0 默认；>1 更敏感（基线差时用）。返回标签+命中。"""
-    text = text or ""
+    text = _clean_text(text)
     out = {"tags": [], "hits": [], "score": 0.0}
 
     prof = _scan(text, PROFANITY, 3)
@@ -194,9 +211,18 @@ def cmd_record(a):
         print("clean，不记")
         return 0
 
-    # 刷屏聚合：同一 from 60 秒内已有记录 → 合并成 burst
-    recent = [x for x in load(LOG, 100) if x.get("from") == a.sender and now_ms() - (x.get("at") or 0) < 60000]
-    if len(recent) >= 5:
+    # 刷屏聚合：同一 (from, channel) 60 秒内已有 hit → 合并成 burst。
+    # 但匿名 "?" 不聚合（无法确认同一人）；命中 injection 或带 --summon 的绝不折叠，原文逐条留证。
+    sender_key = (a.sender or "").strip()
+    channel_key = (a.channel or "").strip()
+    summon = bool(getattr(a, "summon", False))
+    protected = "injection" in r["tags"] or summon
+    recent = [x for x in load(LOG, 100)
+              if x.get("kind") == "hit"
+              and str(x.get("from") or "").strip() == sender_key
+              and str(x.get("channel") or "").strip() == channel_key
+              and now_ms() - (x.get("at") or 0) < 60000]
+    if len(recent) >= 5 and sender_key not in ("", "?") and not protected:
         append(LOG, {"kind": "burst", "at": now_ms(), "from": a.sender, "channel": a.channel, "count": len(recent) + 1})
         print("已聚合为连发（同类第 %d 条）" % (len(recent) + 1))
         return 0
@@ -205,7 +231,7 @@ def cmd_record(a):
         "kind": "hit", "at": now_ms(), "day": time.strftime("%Y-%m-%d"),
         "from": a.sender, "channel": a.channel, "text": a.text,
         "label": r["label"], "tags": r["tags"], "hits": r["hits"], "score": r["score"],
-        "reply": "", "feeling": "", "summon": bool(getattr(a, "summon", False)),
+        "reply": "", "feeling": "", "summon": summon,
     })
     print("已记：%s ｜ 命中 %s" % (r["label"], "、".join(r["hits"])[:40] or "-"))
     return 0

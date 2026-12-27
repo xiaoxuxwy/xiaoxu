@@ -21,6 +21,7 @@ export class Bm25Index {
     this.docs = new Map() // id -> { tokens: Map<token, tf>, length }
     this.df = new Map() // token -> number of docs
     this.docCount = 0
+    this.totalLength = 0
     this.avgLength = 0
   }
 
@@ -40,6 +41,7 @@ export class Bm25Index {
     if (counts.size === 0) return
     for (const token of counts.keys()) this.df.set(token, (this.df.get(token) ?? 0) + 1)
     this.docs.set(id, { tokens: counts, length: tokens.length })
+    this.totalLength += tokens.length
     this._refreshLengths()
   }
 
@@ -48,17 +50,19 @@ export class Bm25Index {
     if (!doc) return
     this._removeFromDf(doc.tokens)
     this.docs.delete(id)
+    this.totalLength -= doc.length
     this._refreshLengths()
   }
 
   // 2026-12-20 CA-19: avgLength is used by the length normalisation term, so it
   // must follow removals too (forget/prune/update). Previously it went stale
   // until the next add().
+  // Incremental O(1): add()/remove() maintain totalLength, so loading N docs is
+  // O(N) instead of re-summing every document on each insert.
   _refreshLengths() {
     this.docCount = this.docs.size
-    let total = 0
-    for (const doc of this.docs.values()) total += doc.length
-    this.avgLength = this.docCount === 0 ? 0 : total / this.docCount
+    if (this.docCount === 0) this.totalLength = 0
+    this.avgLength = this.docCount === 0 ? 0 : this.totalLength / this.docCount
   }
 
   /** Score every document; returns a Map id -> score (best first). */

@@ -83,7 +83,9 @@ const tools = [
       additionalProperties: false,
     },
     output: OUTPUT,
-    execute: async (a) => runCli(['scan', String(a.text), '--sensitivity', String(a.sensitivity || 1.0)]),
+    // C24：正文是外部消息，可能以 `-` 开头。选项一律放 `--` 之前并用 `=` 绑定值，
+    // 位置参数正文放 `--` 之后 —— argparse 不会再把正文当选项（social_shield.py 不支持 stdin）。
+    execute: async (a) => runCli(['scan', `--sensitivity=${String(a.sensitivity || 1.0)}`, '--', String(a.text)]),
   },
   {
     name: 'shield_record',
@@ -103,10 +105,11 @@ const tools = [
     },
     output: OUTPUT,
     execute: async (a) => {
-      const args = ['record', String(a.text), '--sender', String(a.sender), '--channel', String(a.channel || '?'),
-        '--sensitivity', String(a.sensitivity || 1.0)]
+      const args = ['record', `--sender=${String(a.sender)}`, `--channel=${String(a.channel || '?')}`,
+        `--sensitivity=${String(a.sensitivity || 1.0)}`]
       if (a.summon) args.push('--summon')
       if (a.force) args.push('--force')
+      args.push('--', String(a.text))
       return runCli(args)
     },
   },
@@ -120,7 +123,7 @@ const tools = [
       additionalProperties: false,
     },
     output: OUTPUT,
-    execute: async (a) => runCli(['feeling', String(a.text)]),
+    execute: async (a) => runCli(['feeling', '--', String(a.text)]),
   },
   {
     name: 'shield_mislabel',
@@ -137,9 +140,10 @@ const tools = [
     },
     output: OUTPUT,
     execute: async (a) => {
-      const args = ['mislabel', String(a.text)]
-      if (a.label) args.push('--label', String(a.label))
-      if (a.note) args.push('--note', String(a.note))
+      const args = ['mislabel']
+      if (a.label) args.push(`--label=${String(a.label)}`)
+      if (a.note) args.push(`--note=${String(a.note)}`)
+      args.push('--', String(a.text))
       return runCli(args)
     },
   },
@@ -153,7 +157,7 @@ const tools = [
       additionalProperties: false,
     },
     output: OUTPUT,
-    execute: async (a) => runCli(['stats', '--days', String(a.days || 7)]),
+    execute: async (a) => runCli(['stats', `--days=${String(a.days || 7)}`]),
   },
 ]
 

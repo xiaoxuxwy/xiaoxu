@@ -38,6 +38,9 @@ const MAX_PENDING_EVENTS = 600
 // 2026-11-15 23:20 修：原来超过上限就永久 return，整场会话语义死亡（4 小时只字未记）。
 // 现在改为「降级」：只保留主干事件（你的话 / 我的话），工具流水丢弃；每写一条情节，计数回落一半。
 const BUFFER_CAPS = { user: 20, assistant: 20, tools: 50 }
+// B22：进程内运行缓存的边界（sessions 只淘汰已结算会话，见 _session；personaCache 用 LRU）。
+const MAX_SESSIONS = 256
+const MAX_PERSONA_CACHE = 32
 const WARN_LOG = px.join(LOG_DIR, 'service-warn.log')
 function warnLog(line) {
   try {
@@ -313,10 +316,19 @@ export class CerebrumService {
     const preset = typeof override.preset === 'string' ? override.preset : this.personality.preset
     const traits = override.traits && typeof override.traits === 'object' ? override.traits : {}
     const key = `${preset}|${JSON.stringify(traits)}`
-    let persona = this.personaCache.get(key)
-    if (!persona) {
-      persona = new Personality({ preset, traits: { ...this.personality.genome, ...traits }, values: this.personality.values, drift: 0 })
-      this.personaCache.set(key, persona)
+    const hit = this.personaCache.get(key)
+    if (hit) {
+      // B22：命中移到队尾（LRU）。
+      this.personaCache.delete(key)
+      this.personaCache.set(key, hit)
+      return hit
+    }
+    const persona = new Personality({ preset, traits: { ...this.personality.genome, ...traits }, values: this.personality.values, drift: 0 })
+    this.personaCache.set(key, persona)
+    // B22：有界缓存，防止 preset/traits 组合不断变化时无限增长。
+    if (this.personaCache.size > MAX_PERSONA_CACHE) {
+      const oldest = this.personaCache.keys().next().value
+      if (oldest !== undefined) this.personaCache.delete(oldest)
     }
     return persona
   }
@@ -385,6 +397,15 @@ export class CerebrumService {
   _session(id) {
     let state = this.sessions.get(id)
     if (!state) {
+      // B22：sessions 有界。只淘汰「没有打开 segment」的最旧会话（内容都已结算写入 store/pending），
+      // 有未结算段的会话绝不淘汰，避免丢记忆；被淘汰的会话下次事件进来会重建运行状态。
+      if (this.sessions.size >= MAX_SESSIONS) {
+        for (const [oldId, old] of this.sessions) {
+          if (oldId === id || old?.segment) continue
+          this.sessions.delete(oldId)
+          break
+        }
+      }
       state = { id, turn: 0, user: [], assistant: [], tools: [], errors: 0, success: 0, startedAt: Date.now(), lastUserText: '', events: 0, cwd: null, dir: null, context: null, wm: [], segment: null, pendingChecked: false, lastTurnAt: 0, lastBoundaryAt: 0, turnMemory: { read: [], wrote: [] }, prevConcepts: [], lastUserSeq: null, persona: null }
       this.sessions.set(id, state)
     }
@@ -1408,7 +1429,9 @@ export class CerebrumService {
         if (this.__hintLogged < 3) { this.__hintLogged++; dbg('hint#' + this.__hintLogged + ' len=' + String(hintText).length + ' head=' + String(hintText).slice(0, 40)) }
       } catch { /* ignore */ }
     }
-    const query = (hintText || state?.lastUserText || this._lastUserText || '')
+    // B21（部分）：全局 _lastUserText 只作「没有 sessionId」时的兜底；
+    // 带 sessionId 的会话不得拿别的会话最后一句去检索（串台）。
+    const query = (hintText || state?.lastUserText || (sessionId ? '' : this._lastUserText) || '')
     const k = this.config.prompt.recallK
     const store = this._storeForSession(sessionId)
     // 2026-12-20 · CA-17：config 允许 recallK 0..8，0 的本意是「prompt 里不做情节检索」。

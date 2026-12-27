@@ -18,6 +18,25 @@ export function resolveDshHome() {
 }
 
 export function defaultWorkspaceRoot() {
+  // Layer 5 compatibility: an existing $DSH_HOME/cerebrum/config.json may point at an
+  // already-initialized workspace via its dataDir (<root>/memory/cerebrum/<store>).
+  // Honour that so upgrades keep reading the same SOUL / rules / logs root; with no
+  // such config (fresh installs) keep the public default $DSH_HOME/xu-core-workspace.
+  try {
+    const cfg = path.join(resolveDshHome(), 'cerebrum', 'config.json')
+    if (fs.existsSync(cfg)) {
+      const j = JSON.parse(fs.readFileSync(cfg, 'utf8'))
+      const raw = typeof j?.dataDir === 'string' ? j.dataDir.trim() : ''
+      if (raw) {
+        const p = path.resolve(raw)
+        const m = /^(.*)[\\/]memory[\\/]cerebrum[\\/][^\\/]+[\\/]?$/i.exec(p)
+        if (m && m[1]) {
+          const cand = path.resolve(m[1])
+          try { if (fs.existsSync(cand)) return cand } catch {}
+        }
+      }
+    }
+  } catch {}
   return path.join(resolveDshHome(), 'xu-core-workspace')
 }
 

@@ -26,8 +26,32 @@ const STALE_HOURS = 2
 
 function findPython() {
   const py = resolvePython()
-  try { if (py && fs.existsSync(py)) return py } catch {}
+  if (!py) return null
+  // C29：resolvePython() 兜底返回的是裸命令名 'python'（靠 PATH 查找），不是文件路径，
+  // 不能拿 fs.existsSync('python') 判可用——否则非 built-in 环境永远判"没找到"。
+  if (!/[\\/]/.test(py)) return py
+  try { if (fs.existsSync(py)) return py } catch {}
   return null
+}
+
+function quoteCmd(value) {
+  return `"${String(value).replace(/"/g, '""')}"`
+}
+
+/** C30：execFile 在 Windows 上不能直接起 .cmd/.bat（Node 抛 EINVAL）；固定参数走 cmd.exe。 */
+function buildInvocation(py, args) {
+  if (/\.(cmd|bat)$/i.test(py)) {
+    const parts = [py, ...args]
+    // 这些参数都是固定路径/固定开关；路径含 cmd 会展开或截断的字符就直接拒绝，不冒险拼命令。
+    if (parts.some((v) => /[%"!\r\n]/.test(String(v)))) return null
+    const line = parts.map(quoteCmd).join(' ')
+    return {
+      file: process.env.ComSpec || 'cmd.exe',
+      argv: ['/d', '/s', '/c', `"${line}"`],
+      options: { timeout: 180000, windowsHide: true, windowsVerbatimArguments: true },
+    }
+  }
+  return { file: py, argv: args, options: { timeout: 180000, windowsHide: true } }
 }
 
 function lastSnapshotAgeMs() {
@@ -64,9 +88,11 @@ function runOnce(reason) {
   const py = findPython()
   if (!py) { logLine('跳过：没找到 bundled python'); return false }
   if (!fs.existsSync(SCRIPT)) { logLine('跳过：没有 snapshot_memory.py'); return false }
+  const inv = buildInvocation(py, ['-X', 'utf8', SCRIPT])
+  if (!inv) { logLine('跳过：Python 包装器/脚本路径含 cmd.exe 会展开或截断的字符'); return false }
   inflight = true
   try {
-    execFile(py, ['-X', 'utf8', SCRIPT], { timeout: 180000 }, (err, stdout, stderr) => {
+    execFile(inv.file, inv.argv, inv.options, (err, stdout, stderr) => {
       inflight = false
       if (err) {
         logLine(`失败（${reason}）：${String(err.message).slice(0, 200)}`)

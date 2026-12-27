@@ -8,7 +8,8 @@
 // No network, no model calls, no credentials.
 
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import { join, resolve } from 'node:path'
 import { resolvePython as resolveSharedPython } from '../../../lib/shared/paths.js'
 
@@ -45,7 +46,17 @@ function quoteCmd(value) {
   return `"${String(value).replace(/"/g, '""')}"`
 }
 
-function runPython(args, timeout = TIMEOUT_MS) {
+// P0-01：待检正文绝不进命令行。preflight.py 不在本包内（外部技能，按 DELIVERY_GATE_DIR 定位），
+// 不能假设它支持从 stdin 读正文；改写成随机临时文件，用它本来就支持的 `--file` 传入。
+// 这样无论解释器是 exe 还是 .cmd/.bat 包装器，cmd.exe 都只看到固定选项与随机文件名。
+function cleanupTemp(dir) {
+  if (!dir) return
+  try { rmSync(dir, { recursive: true, force: true }) } catch { /* 清理失败不影响结果 */ }
+}
+
+function runPython(args, opts = {}) {
+  const timeout = opts.timeout ?? TIMEOUT_MS
+  const body = opts.body === undefined || opts.body === null ? null : String(opts.body)
   return new Promise((done) => {
     const dir = gateDir()
     if (!dir) {
@@ -78,6 +89,26 @@ function runPython(args, timeout = TIMEOUT_MS) {
       return
     }
 
+    let tmpDir = null
+    let fullArgs = args
+    if (body !== null) {
+      try {
+        tmpDir = mkdtempSync(join(os.tmpdir(), 'xu-gate-'))
+        const tmpFile = join(tmpDir, 'body.txt')
+        writeFileSync(tmpFile, body, { encoding: 'utf8', mode: 0o600 })
+        fullArgs = [...args, '--file', tmpFile]
+      } catch (e) {
+        cleanupTemp(tmpDir)
+        done({
+          exit_code: null,
+          spawn_error: 'E_TEMP_FAILED',
+          stdout: '',
+          stderr: `无法创建存放正文的临时文件：${e?.message ?? e}`,
+        })
+        return
+      }
+    }
+
     let file
     let argv
     const options = {
@@ -88,15 +119,29 @@ function runPython(args, timeout = TIMEOUT_MS) {
     }
     if (python.kind === 'exe') {
       file = python.path
-      argv = ['-X', 'utf8', preflight, ...args]
+      argv = ['-X', 'utf8', preflight, ...fullArgs]
     } else {
+      // .cmd/.bat 经 cmd.exe 解析：路径里若带 cmd 会展开的字符（% " ! 换行）就拒绝，
+      // 不把不可信文本交给 cmd.exe 去拼。
+      const cmdPaths = [python.path, preflight, ...fullArgs]
+      if (cmdPaths.some((v) => /[%"!\r\n]/.test(String(v)))) {
+        cleanupTemp(tmpDir)
+        done({
+          exit_code: null,
+          spawn_error: 'E_UNSAFE_PATH',
+          stdout: '',
+          stderr: 'Python 包装器/脚本路径含 cmd.exe 会展开或截断的字符（% " ! 或换行），已拒绝执行。',
+        })
+        return
+      }
       file = process.env.ComSpec || 'cmd.exe'
-      const line = [python.path, '-X', 'utf8', preflight, ...args].map(quoteCmd).join(' ')
+      const line = [python.path, '-X', 'utf8', preflight, ...fullArgs].map(quoteCmd).join(' ')
       argv = ['/d', '/s', '/c', `"${line}"`]
       options.windowsVerbatimArguments = true
     }
 
     execFile(file, argv, options, (error, stdout, stderr) => {
+      cleanupTemp(tmpDir)
       if (error?.killed) {
         done({ exit_code: null, spawn_error: 'E_TIMEOUT', stdout: stdout || '', stderr: stderr || '' })
         return
@@ -178,12 +223,14 @@ export function buildTools() {
         if (file && msg) {
           return { ok: false, error_code: 'E_BAD_ARGS', error: 'pass file or msg, not both' }
         }
-        const base = file ? ['--file', file] : ['--msg', msg]
+        // P0-01：msg 正文不再走 --msg 命令行参数（见 runPython）
+        const base = file ? ['--file', file] : []
+        const bodyOpts = msg ? { body: msg } : {}
         if (input.strict === true) base.push('--strict')
         if (input.no_log === true) base.push('--no-log')
 
         if (input.template === true) {
-          const r = await runPython([...base, '--template'])
+          const r = await runPython([...base, '--template'], bodyOpts)
           if (r.exit_code === null) return runFailed(r, 'preflight.py')
           if (r.exit_code === 3) {
             return { ok: false, error_code: 'E_USAGE', exit_code: 3, detail: (r.stderr || r.stdout).trim().slice(0, 2000) }
@@ -198,7 +245,7 @@ export function buildTools() {
           }
         }
 
-        const r = await runPython([...base, '--json'])
+        const r = await runPython([...base, '--json'], bodyOpts)
         if (r.exit_code === null) return runFailed(r, 'preflight.py')
         if (r.exit_code === 3) {
           return { ok: false, error_code: 'E_USAGE', exit_code: 3, detail: (r.stderr || r.stdout).trim().slice(0, 2000) }
@@ -250,8 +297,8 @@ export function buildTools() {
         if (file && msg) {
           return { ok: false, error_code: 'E_BAD_ARGS', error: 'pass file or msg, not both' }
         }
-        const args = ['--verify', hash, ...(file ? ['--file', file] : ['--msg', msg])]
-        const r = await runPython(args)
+        const args = ['--verify', hash, ...(file ? ['--file', file] : [])]
+        const r = await runPython(args, msg ? { body: msg } : {})
         if (r.exit_code === null) return runFailed(r, 'preflight.py')
         if (r.exit_code === 3) {
           return { ok: false, error_code: 'E_USAGE', exit_code: 3, detail: (r.stderr || r.stdout).trim().slice(0, 2000) }

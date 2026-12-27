@@ -146,7 +146,8 @@ export const resolveConfig = (rowConfig, { home = resolveHome(), cwd = process.c
   // CA-16：casualThreshold 已删（死配置，见 DEFAULT_CONFIG.prompt 注释）；旧配置/旧 config.json 里
   // 残留的同名键一并清掉，避免「配了却无效」的误导。
   delete merged.prompt.casualThreshold
-  merged.affect.moodBias = clampNumber(merged.affect.moodBias, 0.18, 0, 1)
+  // B23：非法值回退与 DEFAULT_CONFIG 保持一致（原 fallback 0.18 与默认 0.5 冲突）。
+  merged.affect.moodBias = clampNumber(merged.affect.moodBias, DEFAULT_CONFIG.affect.moodBias, 0, 1)
   merged.consolidation.everyTurns = Math.round(clampNumber(merged.consolidation.everyTurns, 12, 1, 500))
   merged.consolidation.minCluster = Math.round(clampNumber(merged.consolidation.minCluster, 3, 2, 12))
   merged.consolidation.intervalMs = clampNumber(merged.consolidation.intervalMs, 30 * 60 * 1000, 60 * 1000, 24 * 60 * 60 * 1000)

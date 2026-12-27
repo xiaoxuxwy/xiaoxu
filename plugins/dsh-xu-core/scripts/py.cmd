@@ -1,5 +1,6 @@
 @echo off
 setlocal enabledelayedexpansion
+set "PYTHONUTF8=1"
 rem py.cmd - run Python with the interpreter bundled with DSH or configured via env.
 rem NOTE: pure ASCII on purpose (cmd + codepage issues). Do not add non-ASCII comments here.
 rem

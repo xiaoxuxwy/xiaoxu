@@ -215,11 +215,22 @@ const ASCII_DENY = new Set([
   'name', 'type', 'value', 'list', 'item', 'page', 'pages', 'line', 'lines',
 ])
 
-/** 这个词该不该被当成"概念"？（中文/正常英文词 → 保留；命令名/路径/日期/泛词 → 丢） */
+// 中文虚字碎片（「的只是」「还是」例外保留）。2026-12：并入本函数，作为
+// memory.js isNoiseConcept 的唯一判据来源（此前两套标准互相矛盾）。
+const NOISE_FUZZ_HEAD = '的了是在和与就也都很不这那么着过把被给们'
+const NOISE_FUZZ_ANY = '的了着过是在'
+const NOISE_KEEP2 = new Set(['还是', '不是', '就是', '可是', '但是'])
+
+/** 这个词该不该被当成"概念"？（正常英文词/中文词 → 保留；命令名/路径/日期/泛词/虚字碎片 → 丢） */
 export function isJunkConcept(word) {
   const w = String(word || '').trim()
   if (!w) return true
-  if (/[\u3400-\u9FFF\uF900-\uFAFF]/.test(w)) return false // 中文一律不算垃圾
+  if (/[\u3400-\u9FFF\uF900-\uFAFF]/.test(w)) {
+    // Chinese: only function-word fragments are junk; real words are kept.
+    if (w.length >= 3 && NOISE_FUZZ_HEAD.includes(w[0])) return true
+    if (w.length === 2 && [...w].some((ch) => NOISE_FUZZ_ANY.includes(ch)) && !NOISE_KEEP2.has(w)) return true
+    return false
+  }
   if (isNumericish(w)) return true // 日期/版本/纯数字
   if (!/^[a-z]+$/i.test(w)) return true // 含数字/下划线/点/横杠/斜杠 → 路径或命令
   if (w.length < 4 || w.length > 18) return true // `md` / 超长英文串

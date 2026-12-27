@@ -28,8 +28,15 @@ function home(...parts) {
 export function projCacheFile(sessionId) {
   const dir = home('.dsh', 'storages', 'session_projcache', 'sessions')
   if (sessionId) {
-    const p = path.join(dir, `${sessionId}.json`)
-    return fs.existsSync(p) ? p : null
+    // C31：缓存文件名与传入 id 的 `session-` 前缀不一定一致（findSessionFile 已归一化，这里以前没跟上）
+    const raw = String(sessionId).trim()
+    if (!raw) return null
+    const bare = raw.replace(/^session-/, '')
+    for (const name of new Set([raw, bare, `session-${bare}`])) {
+      const p = path.join(dir, `${name}.json`)
+      try { if (fs.existsSync(p)) return p } catch { /* 试下一个写法 */ }
+    }
+    return null
   }
   try {
     const files = fs
@@ -157,31 +164,74 @@ function readTail(file, maxBytes) {
  * 42 MB 的文件能解出 GB 级文本，直接把宿主撑死。
  * 现在：每次解压的输入限制在 frameCap 内，且累计输出有上限。
  */
+/**
+ * 按 RFC 8878 走一遍帧头 + block 头，算出从 start 开始这一帧的结束偏移（不含后续帧）。
+ * 返回 -1 表示不是合法帧头 / 被切片截断。只读长度，不解压。
+ * 为什么需要它：zlib.zstdDecompressSync 会一次解压输入里的所有连续帧，
+ * 只给 `buf.subarray(k, k+frameCap)` 会把后面的帧也吞进来 → 逐帧统计重复计数。
+ */
+function zstdFrameEnd(buf, start) {
+  let p = start + 4
+  if (p >= buf.length) return -1
+  const fhd = buf[p]
+  p += 1
+  if (fhd & 0x08) return -1 // Reserved_bit 必须为 0 → 多半是压缩数据里的伪 magic
+  const fcsFlag = fhd >> 6
+  const singleSegment = (fhd >> 5) & 1
+  const hasChecksum = (fhd >> 2) & 1
+  const dictFlag = fhd & 3
+  if (!singleSegment) p += 1 // Window_Descriptor
+  p += [0, 1, 2, 4][dictFlag] // Dictionary_ID
+  const fcsSize = [singleSegment ? 1 : 0, 2, 4, 8][fcsFlag]
+  p += fcsSize // Frame_Content_Size
+  if (p > buf.length) return -1
+  let last = false
+  while (!last) {
+    if (p + 3 > buf.length) return -1
+    const h = buf[p] | (buf[p + 1] << 8) | (buf[p + 2] << 16)
+    p += 3
+    last = (h & 1) === 1
+    const blockType = (h >> 1) & 3
+    const blockSize = h >>> 3
+    if (blockType === 3) return -1 // Reserved block type
+    if (blockType === 0 || blockType === 2) p += blockSize // Raw_Block / Compressed_Block
+    else if (blockType === 1) p += 1 // RLE_Block：1 字节
+    if (p > buf.length) return -1
+  }
+  if (hasChecksum) p += 4
+  if (p > buf.length) return -1
+  return p
+}
+
 export function decodeRecords(buf, opts = {}) {
   const magic = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
   const maxChars = opts.maxChars ?? 8 * 1024 * 1024 // 累计解压上限 8M 字符（约 8 MB 中文）
   const frameCap = opts.frameCap ?? 512 * 1024 // 单帧最多喂 512 KB
-  const maxFrames = opts.maxFrames ?? 300
+  const maxFrames = Math.max(1, Math.trunc(opts.maxFrames ?? 300))
+  // C31：先把切片内所有帧偏移扫完。旧实现从切片起点最多解 maxFrames 帧：
+  // 大日志只读尾部 1 MB 后，帧数远超 300 → 最新的事件永远轮不到，统计停在旧帧上。
+  // 现在超限时从尾部倒数取最近 maxFrames 个可解帧；返回仍保持旧→新正序。
+  const offsets = []
+  for (let k = buf.indexOf(magic, 0); k >= 0; k = buf.indexOf(magic, k + 4)) offsets.push(k)
   const out = []
-  let i = 0
   let total = 0
   let frames = 0
-  while (total < maxChars && frames < maxFrames) {
-    const k = buf.indexOf(magic, i)
-    if (k < 0) break
-    i = k + 4
-    frames++
-    const end = Math.min(buf.length, k + frameCap)
+  for (let i = offsets.length - 1; i >= 0 && frames < maxFrames && total < maxChars; i--) {
+    const k = offsets[i]
+    const frameEnd = zstdFrameEnd(buf, k)
+    if (frameEnd < 0 || frameEnd - k > frameCap) continue
     let text
     try {
-      text = zlib.zstdDecompressSync(buf.subarray(k, end)).toString('utf8')
+      text = zlib.zstdDecompressSync(buf.subarray(k, frameEnd)).toString('utf8')
     } catch {
-      // 帧被帧上限截断或损坏，跳过（丢掉这一帧而已，不会拖死进程）
+      // 伪 magic / 帧被帧上限或切片起点截断：跳过这一帧，继续往前找
       continue
     }
     total += text.length
     out.push(text)
+    frames++
   }
+  out.reverse()
   return out
 }
 

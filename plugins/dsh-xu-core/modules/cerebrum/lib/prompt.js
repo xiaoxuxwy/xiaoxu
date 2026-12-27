@@ -1,6 +1,7 @@
 import fsx from 'node:fs'
 import pxx from 'node:path'
 import { LOG_DIR } from './core/paths.js'
+import { stripHostNoise } from './core/hostnoise.js'
 const logPath = () => pxx.join(LOG_DIR, 'docinject.log')
 
 /**
@@ -67,11 +68,12 @@ function logHit(tag, text) {
   } catch { /* ignore */ }
 }
 
-/** 防呆：拒收不像“人说的话”的文本（系统提示词、超长上下文等） */
+/** 防呆：拒收不像“人说的话”的文本（系统提示词等） */
 function looksLikeUserSpeech(t) {
   if (!t) return false
-  const s = t.trim()
-  if (s.length < 1 || s.length > 300) return false
+  // B19：先剥掉宿主注入（运行期上下文/认知状态）再判，去掉 300 字上限（合法长消息不能被整条拒掉）。
+  const s = stripHostNoise(String(t))
+  if (s.length < 1) return false
   const bad = [
     'Current runtime context',
     '### 认知状态',
@@ -79,7 +81,9 @@ function looksLikeUserSpeech(t) {
     'system:',
     '## 工具',
   ]
-  for (const b of bad) if (s.startsWith(b) || s.includes(b)) return false
+  // B19：bad 只认行首前缀；行内碰巧出现（引号/日志讨论）不误杀。
+  const lines = s.split(/\r?\n/).map((line) => line.trimStart())
+  for (const b of bad) if (s.startsWith(b) || lines.some((line) => line.startsWith(b))) return false
   return true
 }
 
@@ -98,7 +102,7 @@ export function lastUserTextOf(context) {
         if (String(ev?.type) !== 'user/message') continue
         const text = textOfMessage(ev).trim()
         if (!looksLikeUserSpeech(text)) continue
-        const out = text.slice(0, 800)
+        const out = stripHostNoise(text).slice(0, 800)
         logHit('session', out)
         return out
       }
@@ -124,7 +128,7 @@ export function lastUserTextOf(context) {
       if (!isUser) continue
       const text = textOfMessage(ev).trim()
       if (!looksLikeUserSpeech(text)) continue
-      const out = text.slice(0, 800)
+      const out = stripHostNoise(text).slice(0, 800)
       logHit(name, out)
       return out
     }

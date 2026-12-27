@@ -73,7 +73,9 @@ const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/
 // PATCH(local): DSH Desktop serves its UI from the privileged `dsh-app://` scheme, so the
 // panel's Origin is never http(s) loopback. Allow that app-owned scheme only; `null` and
 // third-party origins stay rejected.
-const LOOPBACK_ORIGIN = /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|dsh-app:\/\/[^/]*)$/
+// B17：dsh-app:// 只放行 DSH Desktop 真实使用的固定 host `app`（同 lib/shared/http-origin.js），
+// 不用 `[^/]*` 放任意 host。
+const LOOPBACK_ORIGIN = /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|dsh-app:\/\/app)$/
 
 /**
  * Access control for the loopback API (review feedback on dshplugin-index#121):
@@ -125,8 +127,14 @@ export const startBrainApi = (service, { port = 18734, ui = { enabled: true }, t
       return res.end()
     }
     if (req.method !== 'GET') return send(res, 405, { error: 'method not allowed' }, allowedOrigin)
-    const url = new URL(req.url, `http://127.0.0.1:${port}`)
     const reply = (status, payload) => send(res, status, payload, allowedOrigin)
+    let url
+    try {
+      url = new URL(req.url, `http://127.0.0.1:${port}`)
+    } catch {
+      // B17: 畸形请求目标不得把异常抛出 request handler（会变成 uncaughtException 崩进程）。
+      return reply(400, { error: 'bad-request' })
+    }
     try {
       switch (url.pathname) {
         case '/ping':
@@ -288,7 +296,8 @@ export const startBrainApi = (service, { port = 18734, ui = { enabled: true }, t
             const marks = [...text.matchAll(/^## (.+)$/gm)].map((m) => ({ at: m.index, title: m[1] }))
             const rows = marks.slice(-n).map((m, i) => {
               const end = i + 1 < marks.length ? marks[i + 1].at : text.length
-              const body = text.slice(m.at).split('\n').slice(1).join('\n').trim().slice(0, 200)
+              // B18: 每节只取 [本节标题, 下一节标题) 区间，避免正文吞并后续节。
+              const body = text.slice(m.at, end).split('\n').slice(1).join('\n').trim().slice(0, 200)
               return { title: m.title, body }
             })
             return reply(200, { rows })

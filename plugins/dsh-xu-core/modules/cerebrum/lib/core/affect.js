@@ -193,8 +193,10 @@ export class AffectSystem {
     const intensity = clamp(activation * (0.45 + 0.55 * protoFit))
 
     let emotion
+    let calmFallback = false
     if (protoFit < 0.09 || distances[bestIndex] > 0.42 || intensity < 0.09) {
       emotion = { key: 'calm', label: '平静', intensity: clamp(0.15 + 0.3 * event_tension(a), 0.05, 0.5), cause, at: now }
+      calmFallback = true
     } else {
       const proto = EMOTION_PROTOTYPES[bestIndex]
       emotion = { key: proto.key, label: proto.label, intensity, cause, at: now, v: 0, a: 0, d: 0 }
@@ -206,6 +208,15 @@ export class AffectSystem {
     for (let i = 0; i < weights.length; i++) {
       vTarget += weights[i] * EMOTION_PROTOTYPES[i].v
       aTarget += weights[i] * EMOTION_PROTOTYPES[i].a
+    }
+    // B16：calm 是「没匹配上任何原型」的兜底，不是一次真实的 softmax 匹配；
+    // 兜底时把 vTarget/aTarget 锚回 calm 原型中心，别让失配的原型混合继续拉扯。
+    if (calmFallback) {
+      const calm = EMOTION_PROTOTYPES.find((proto) => proto.key === 'calm')
+      if (calm) {
+        vTarget = calm.v
+        aTarget = calm.a
+      }
     }
     emotion.v = clamp(vTarget, -1, 1)
     emotion.a = clamp(aTarget, 0, 1)
@@ -227,7 +238,9 @@ export class AffectSystem {
     const rpe = a.congruence * a.relevance * (0.4 + 0.6 * a.magnitude)
     if (rpe > 0) this.neuromods.da = clamp(this.neuromods.da + 0.45 * (1 - this.neuromods.da) * rpe)
     if (rpe < 0) {
-      this.neuromods.ser = clamp(this.neuromods.ser + 0.3 * (1 - this.neuromods.ser) * Math.abs(rpe))
+      // B16：负 RPE = 厌恶预测，应耗竭 5-HT（原为误加 ser，红灯/恢复耦合永远不可达）。
+      // 与 DA 负向路径同形的乘性下降：ser' = ser + 0.3 * ser * rpe（rpe<0），钳在 [0,1]。
+      this.neuromods.ser = clamp(this.neuromods.ser + 0.3 * this.neuromods.ser * rpe)
       this.neuromods.da = clamp(this.neuromods.da + 0.3 * this.neuromods.da * rpe)
     }
     if (a.novelty > 0.4 || a.urgency > 0.6) {
@@ -284,7 +297,9 @@ export class AffectSystem {
       this.neuromods.end = clamp(this.neuromods.end + 0.15 * (1 - this.neuromods.end) * magnitude)
       this.valence = clamp(this.valence + 0.12 * magnitude, -1, 1)
     } else {
-      this.neuromods.ser = clamp(this.neuromods.ser + 0.25 * (1 - this.neuromods.ser) * magnitude)
+      // B16：失败/受挫应耗竭 5-HT（原为误加 ser）。乘性下降，单次幅度与原式对称或更小：
+      // ser' = ser * (1 - 0.25 * clamp(magnitude))，钳在 [0,1]。
+      this.neuromods.ser = clamp(this.neuromods.ser * (1 - 0.25 * clamp(magnitude)))
       this.neuromods.ne = clamp(this.neuromods.ne + 0.25 * (1 - this.neuromods.ne) * magnitude)
       this.neuromods.da = clamp(this.neuromods.da - 0.25 * this.neuromods.da * magnitude)
       this.valence = clamp(this.valence - 0.18 * magnitude, -1, 1)

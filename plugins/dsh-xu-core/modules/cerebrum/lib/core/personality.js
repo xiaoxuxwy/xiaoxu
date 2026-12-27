@@ -62,7 +62,7 @@ const finiteNumber = (value) => {
 }
 
 export class Personality {
-  constructor({ preset = 'curious-engineer', traits, values, drift = DEFAULT_DRIFT } = {}) {
+  constructor({ preset = 'curious-engineer', traits, values, drift = DEFAULT_DRIFT, customLabel } = {}) {
     const base = PRESETS[preset] ?? PRESETS['curious-engineer']
     const genome = { ...base.traits, ...(traits && typeof traits === 'object' ? traits : {}) }
     for (const key of TRAITS) {
@@ -71,12 +71,22 @@ export class Personality {
       genome[key] = clamp(n === null ? base.traits[key] : n)
     }
     this.preset = PRESETS[preset] ? preset : 'curious-engineer'
-    this.label = base.label
+    // 可选自定义称呼（数据级）：存在 personality.json 的 customLabel；未设时沿用预设 label。
+    this.customLabel = typeof customLabel === 'string' && customLabel.trim() ? customLabel.trim().slice(0, 40) : ''
+    this.label = this.customLabel || base.label
     this.genome = genome
     this.current = { ...genome }
     this.values = Array.isArray(values) && values.length > 0 ? values.slice(0, 12) : [...base.values]
     this.drift = clamp(Number(drift) || 0, 0, 0.02)
     this.observations = 0
+  }
+
+  /** 设置/清除自定义称呼（空串=恢复预设 label）。 */
+  setCustomLabel(label) {
+    this.customLabel = typeof label === 'string' && label.trim() ? label.trim().slice(0, 40) : ''
+    const base = PRESETS[this.preset] ?? PRESETS['curious-engineer']
+    this.label = this.customLabel || base.label
+    return this.label
   }
 
   get(name) {
@@ -182,6 +192,7 @@ export class Personality {
       traits: json?.genome ?? json?.traits,
       values: json?.values,
       drift: json?.drift,
+      customLabel: json?.customLabel,
     })
     if (json?.current && typeof json.current === 'object') {
       for (const key of TRAITS) {
@@ -200,6 +211,7 @@ export class Personality {
     return {
       preset: this.preset,
       label: this.label,
+      ...(this.customLabel ? { customLabel: this.customLabel } : {}),
       genome: { ...this.genome },
       current: { ...this.current },
       values: [...this.values],

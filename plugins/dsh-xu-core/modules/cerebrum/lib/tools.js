@@ -523,6 +523,7 @@ export const buildTools = (service) => [
         },
         values: { type: 'array', items: { type: 'string' }, description: '价值排序' },
         goals: { type: 'array', items: { type: 'string' }, description: '长期目标' },
+        customLabel: { type: 'string', description: '自定义显示称呼（最多 40 字，仅 global 生效；传空字符串恢复预设称呼）' },
       },
     }),
     output: {

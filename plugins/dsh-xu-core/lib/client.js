@@ -238,6 +238,7 @@ window.__ModuleLoader__.load({
       var [health, setHealth] = useState(null)
       var [decisions, setDecisions] = useState([])
       var [rpeRows, setRpeRows] = useState([])
+      var [refreshing, setRefreshing] = useState(false)
       var [searchQ, setSearchQ] = useState('')
       var [searchRows, setSearchRows] = useState([])
       var [searching, setSearching] = useState(false)
@@ -577,11 +578,18 @@ window.__ModuleLoader__.load({
       var lightRed = serNow < 0.45
       var lightColor = lightRed ? '#f87171' : healthBad ? '#fbbf24' : '#4ade80'
       var lightText = lightRed ? '红灯' : healthBad ? '缺项' : '绿灯平稳'
+      // 刷新按钮：重拉整页用到的数据（状态 + 今日健康度 + 最近拍板 + RPE），并给出「刷新中…」反馈。
+      // 注意：refreshing 的 useState 必须放在组件顶部 hooks 区（见上），不能放在 early return 之后，否则 React #310。
       var refreshState = function () {
         var qs = sessionId ? '?session=' + encodeURIComponent(sessionId) : ''
-        get('/state' + qs).then(function (data) {
-          if (data && aliveRef.current) setState(data)
-        })
+        setRefreshing(true)
+        var done = function () { if (aliveRef.current) setRefreshing(false) }
+        Promise.all([
+          get('/state' + qs).then(function (data) { if (data && aliveRef.current) setState(data) }),
+          get('/health').then(function (data) { if (data && aliveRef.current) setHealth(data) }),
+          get('/decisions?n=30').then(function (data) { if (data && Array.isArray(data.rows) && aliveRef.current) setDecisions(data.rows) }),
+          get('/rpe?n=30').then(function (data) { if (data && Array.isArray(data.rows) && aliveRef.current) setRpeRows(data.rows) }),
+        ]).then(done, done)
       }
       // 2026-12-12：记忆检索（指针式，纯本地）
       var doSearch = function () {
@@ -613,7 +621,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             style: { marginLeft: 'auto', cursor: 'pointer', fontSize: 11, color: 'var(--dsw-alias-label-secondary)', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 999, background: 'none', padding: '2px 10px' },
             onClick: refreshState,
-          }, '刷新'),
+          }, refreshing ? '刷新中…' : '刷新'),
         ),
         // 卡 1：我是谁
         createElement('div', { style: S.card },
@@ -1975,7 +1983,7 @@ window.__ModuleLoader__.load({
             ),
             mounted
               ? h('div', { style: S.tip },
-                  '当前挂载：' + (m.label || '（无标题）') + '（' + mountedId.slice(0, 8) + '）')
+                  '当前挂载：' + (m.label || '（无标题）') + '（' + (mountedId.replace(/^session-/, '') || mountedId).slice(0, 8) + '）')
               : h('div', { style: S.tip },
                   '未挂载：定时任务退化成 new_once / this_session（到点新开会话或回原会话）。选一个会话后，自唤醒、心跳、闹钟都投到它。'),
             h(

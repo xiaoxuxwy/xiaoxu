@@ -1,6 +1,6 @@
 # dsh-xu-core 灾难恢复手册（RESTORE）
 
-适用版本：`dsh-xu-core` `v0.4.0` · 宿主：`DSH 0.3.0-rc.2`  
+适用版本：`dsh-xu-core` `v0.6.0` · 宿主：`DSH 0.3.0-rc.2` / `DSH 0.4.0-rc.1`（Windows 桌面版）  
 通用占位符约定：
 - `<XU_CORE_HOME>`：数据根目录（默认 `<DSH_HOME>\xu-core-workspace`；若显式设置了 `XU_CORE_HOME` 则以它为准）
 - `<DSH_HOME>`：DSH 配置根（默认 `%USERPROFILE%\.dsh` 或 `~/.dsh`）
@@ -29,7 +29,7 @@
 
 ## 1. 准备同版 DSH 与运行环境
 
-1. 在新设备或新沙盒目录安装同版 **DSH `0.3.0-rc.2`**。
+1. 在新设备或新沙盒目录安装同版 **DSH `0.3.0-rc.2` 或 `0.4.0-rc.1`**（Windows 桌面版；0.4 线当前为 RC）。
 2. 启动 DSH 并走官方登录流程，自动生成新的 `<DSH_HOME>\.credentials.yaml` 与模型 API Key（**不要跨机明文搬运旧的 `.credentials.yaml`**，详见 [../CREDENTIALS.md](../CREDENTIALS.md)）。
 3. **Python 环境**：本包所有 Python 脚本仅依赖 **Python 3.10+ 标准库（stdlib-only）**，无需运行 `pip install` 安装任何第三方包。解释器按以下顺序自动查找：
    - `XU_CORE_PYTHON` > `DSH_PYTHON` > `<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe`（显式设置了 `DSH_HOME` 时不再回落到 `~/.dsh`）> 系统 `PATH` 中的 `python` / `py -3`。
@@ -47,7 +47,7 @@
    - `<XU_CORE_HOME>\memory\state\`、`<XU_CORE_HOME>\memory\logs\`、`<XU_CORE_HOME>\memory\snapshots\`
 4. **Store 识别与损坏保护**：
    - 若 `<XU_CORE_HOME>\memory\cerebrum\` 下存在多个含 `episodes.jsonl` 的子目录，必须显式设置 `XU_CORE_STORE=<store>`。
-   - **全新安装**：若 `<XU_CORE_HOME>` 下尚无 store 目录，`v0.4.0` 首次启动会自动以 `default` 为名初始化最小可用文件，无需设置 `XU_CORE_ALLOW_EMPTY_STORE=1`。
+   - **全新安装**：若 `<XU_CORE_HOME>` 下尚无 store 目录，自 `v0.4.0` 起首次启动会自动以 `default` 为名初始化最小可用文件，无需设置 `XU_CORE_ALLOW_EMPTY_STORE=1`。
    - **损坏文件拦截**：若从备份恢复时存在不完整、0 字节或非法 JSON 的核心文件，系统会按原字节备份为 `.corrupt-*` 并拒绝启动；此时请先核对损坏原因并重新解压完整备份。
 5. *可选*：若需 `doctor.mjs` 核对恢复前后的文件 sha256 一致性，可将恢复包内的 `backup-manifest.json` 复制到 `<XU_CORE_HOME>\backup-manifest.json`。
 

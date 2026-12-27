@@ -1308,10 +1308,11 @@ export class CerebrumService {
       } else {
         // Global scope: the base personality itself.
         if (preset) {
-          const next = new Personality({ ...this.config.personality, preset })
+          const next = new Personality({ ...this.config.personality, preset, customLabel: this.personality.customLabel })
           this.personality = next
           this.affect.personality = next
         }
+        if (Object.prototype.hasOwnProperty.call(patch || {}, 'customLabel')) this.personality.setCustomLabel(patch.customLabel)
         if (traits) this.personality.setTraits(traits)
         if (Array.isArray(patch?.values) && patch.values.length > 0) {
           this.personality.values = patch.values.slice(0, 12).map(String)

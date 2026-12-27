@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.1] - 2026-12-28
+
+修复 0.6.0 之后自查与自用部署中发现并确认的缺陷：跨夜窗口「今日」统计、自唤醒页挂载会话 ID、大脑页刷新与人格自定义称呼。**本版已发布到 npm（latest）与 GitHub main / Release v0.6.1。**
+
+### Fixed
+
+- **`modules/wake` 跨夜窗口「今日」桶取错**：C27 引入的 `wakeDayKey(now, win)` 只把「现在」的日期键退回窗口起点日（18:00–09:00 在 00:00–09:00 退回前一天），但过滤记录仍用自然日 `dayKey(r.at) === tk`。结果在次日凌晨：`snapshot()` 的 `today` 取成「昨天自然日」的旧记录（例：12-28 06:03 显示「今日 5 次 · 25 分钟 · 上次 12-27 22:45」，实际本周期从 12-27 18:00 起已有 6 次、最近 05:41，且 12-28 的 00:31/02:18/03:56/05:41 被漏算）；`canWake()` 的 `todayCount` / `idleRun` 也同错，可能让 `maxPerDay` 多醒一次或在凌晨误判连续 idle。**修法**：每条记录按 `wakeDayKey(parseAt(r.at), win)` 归入自己的窗口日（非跨夜窗口退化为自然日），`canWake()` 与 `snapshot()` 同步。新增回归测试覆盖「前晚 21:00/23:00 + 次日 00:30/05:41 同桶、前一日 01:00 不计、上限 4 次应拦截」。
+- **`lib/client.js` 自唤醒页挂载会话 ID 显示 `(session-)`**：`mountedId.slice(0, 8)` 截在固定前缀 `session-` 上；改为去掉前缀再取前 8 位（显示 `(53b541cf)` 这类）。
+
+- **`lib/client.js` 大脑页「刷新」像失效**：按钮原来只重拉 `/state`，`今日健康度`/`最近拍板`/`RPE 账本` 不更新，数据没变时也无任何反馈。改为重拉 `/state` + `/health` + `/decisions` + `/rpe`，按钮显示「刷新中…」。（其余页面是默认 5s/15s 自动轮询；`刷新` 现在会真正重取本页数据。）新增的 `refreshing` useState 已放在组件顶部 hooks 区（不放在 early return 之后），避免 React #310。
+- **`modules/cerebrum/lib/core/personality.js` 支持数据级自定义称呼 `customLabel`**：`personality.json` 可带可选 `customLabel`（最多 40 字），设置了就显示它，未设时仍用预设 label（公共版默认「好奇的工程师」）。`fromJSON()`/`toJSON()` 往返保留。用于让自用部署恢复自己的称呼而不改公共默认。
+
+---
+
+## [0.6.0] - 2026-12-28
+
+**支持 DSH 0.4.0-rc.1（Windows 桌面版）**；继续支持 DSH 0.3.0-rc.2。
+
+### Changed
+
+- `engines.dsh`：`^0.3.0-rc.2` → `^0.3.0-rc.2 || ^0.4.0-rc.1`。DSH 0.4 会按 `engines.dsh` 用 `incompatible-version` 跳过不匹配的插件（实测 0.5.1 被跳过）；正确修法是改 range，不用 exact-version exemption。两版本实测通过；0.4 线正式版发布后需复测。
+- **DSH 0.4 实测**：插件加载、五页签、`cerebrum_recall` 等记忆工具、`health_status`、`free_mode` / `schedule` 读取、doctor 均正常；升级前 0.3 数据（3613 条 episodes）在 0.4 下完好。DSH 0.4 会迁移 `workspace` / `schedule` 等宿主存储，回滚时须同时恢复升级前的 `$DSH_HOME` 备份。
+- README 兼容表改写：删除有歧义的「0.4.0 为同一引擎线」，明确区分「DSH 宿主版本」与「插件版本」；版本标记/安装示例/已知限制同步 0.6.0；docs/AI-GUIDE.md、docs/RESTORE.md、CREDENTIALS.md 旧版本声明同步。
+
+### Fixed
+
+- `lib/shared/paths.js` 的 `packageRootFrom()` 改用 `fileURLToPath()`：含空格/中文的 `file://` URL 不再返回 `%20` 百分号编码路径。
+- `scripts/make-restore-pack.mjs`：`DSH_VERSION_TARGET` 更新为 `0.4.0-rc.1`；未知参数报错对 token/cookie 脱敏，不再原样回显。
+- 文档/打包卫生：CHANGELOG 中不再写内部部署绝对路径。
+- `modules/wake`：取消闹钟时把 DSH 0.4 `schedule.edit` 返回的 `code: 'schedule_not_found'`（已被外部删除/并发消失）视为已删除，避免【自由链】停止时误报失败并残留 free 状态。
+
+### Known
+
+- 沿用 0.5.0 的未完成项：B21 全局状态按会话隔离（产品语义待定）、C28 全局挂载串会话、C30 shield/scale `.cmd`、D33 非回环监听、E40/E41 旧数据根迁移；P2 36 条与文档漂移 13 条未逐条动。
+- 测试文件中仍有本机路径硬编码（不随 npm 发布）；DSH 0.4 为 RC，正式 0.4.0 发布后需再验。
+
+---
+
 ## [0.5.1] - 2026-12-28
 
 文档与版本号同步（**代码与 0.5.0 相同，无功能改动**）：README 版本标记、DSH 兼容表与安装示例更新到 0.5.1，并在 README 顶部补上 0.5.0 缺陷修复发布的摘要与升级注意。0.5.0 的逐条修复说明见下一节。
@@ -48,7 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed — 升级兼容（2026-12-28 04:50 热补）
 
-- **默认工作区根回退旧配置**：`lib/shared/paths.js` 的 `defaultWorkspaceRoot()` 在未设 `XU_CORE_HOME` 时，若 `$DSH_HOME/cerebrum/config.json` 的 `dataDir` 形如 `<root>/memory/cerebrum/<store>`，工作区根取 `<root>`（目录存在时）；否则仍为 `$DSH_HOME/xu-core-workspace`。修复私有部署（旧默认根 `D:\AIRUNJIAN`）升到公共版后 `everyturn` 找不到 SOUL、`ownerGate` 误拒记忆工具的问题。+3 条回归测试。
+- **默认工作区根回退旧配置**：`lib/shared/paths.js` 的 `defaultWorkspaceRoot()` 在未设 `XU_CORE_HOME` 时，若 `$DSH_HOME/cerebrum/config.json` 的 `dataDir` 形如 `<root>/memory/cerebrum/<store>`，工作区根取 `<root>`（目录存在时）；否则仍为 `$DSH_HOME/xu-core-workspace`。修复私有部署（旧内部部署数据根（路径已隐去））升到公共版后 `everyturn` 找不到 SOUL、`ownerGate` 误拒记忆工具的问题。+3 条回归测试。
 
 ### Changed — 升级请注意
 

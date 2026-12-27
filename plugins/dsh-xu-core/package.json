@@ -1,6 +1,6 @@
 {
   "name": "dsh-xu-core",
-  "version": "0.5.1",
+  "version": "0.6.1",
   "description": "Local-first persistent memory, affect/neuromodulator state, rule injection, self-check, optional wake scheduling, and guard panel for single-user desktop DSH.",
   "keywords": [
     "dsh",
@@ -58,7 +58,7 @@
   },
   "engines": {
     "node": ">=20",
-    "dsh": "^0.3.0-rc.2"
+    "dsh": "^0.3.0-rc.2 || ^0.4.0-rc.1"
   },
   "license": "MIT"
 }

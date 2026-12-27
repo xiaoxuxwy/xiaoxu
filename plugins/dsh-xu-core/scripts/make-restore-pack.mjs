@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PKG_ROOT = path.resolve(HERE, '..')
 
-const DSH_VERSION_TARGET = '0.3.0-rc.2'
+const DSH_VERSION_TARGET = '0.4.0-rc.1' // 主测宿主；同包兼容 0.3.0-rc.2（见 engines.dsh 双区间）
 const SKIP_DIRS = new Set(['node_modules', '__pycache__', '.git', '.pnpm-store'])
 // 通用凭据文件名集合（另含 .env / 敏感模式正则匹配）；命中只跳过、不读内容。
 const SENSITIVE_NAMES = new Set([
@@ -58,6 +58,24 @@ const USAGE = [
 
 class UsageError extends Error {}
 
+// 报错文案脱敏：不回显 argv 里的 token/cookie 等敏感值（原始值仍用于校验）。
+function sanitizeArgForMessage(raw) {
+  let s = String(raw).replace(/[\r\n\t\u0000-\u001f\u007f]/g, ' ')
+  const cut = s.search(/[?#]/)
+  if (cut < 0) return s
+  if (s[cut] === '#') return s.slice(0, cut) + '#…'
+  const rest = s.slice(cut + 1)
+  const hash = rest.indexOf('#')
+  return s.slice(0, cut) + '?…' + (hash >= 0 ? '#…' : '')
+}
+function redactArgForMessage(raw) {
+  let s = sanitizeArgForMessage(raw)
+  s = s.replace(/([?&](?:access_)?token=)[^&\s]*/gi, '$1***')
+  s = s.replace(/\b((?:access_)?token)\s*([:=])\s*[^\s&]+/gi, '$1$2***')
+  s = s.replace(/\b(set-cookie|cookie)\s*[:=]\s*[^\r\n]+/gi, '$1: ***')
+  return s
+}
+
 function parseArgs(argv) {
   const out = { home: '', out: '', dshHome: '', profileDir: '', help: false }
   const takes = new Set(['--home', '--out', '--dsh-home', '--profile-dir'])
@@ -83,7 +101,7 @@ function parseArgs(argv) {
       else if (a === '--profile-dir') out.profileDir = v
       continue
     }
-    throw new UsageError('未知参数：' + raw)
+    throw new UsageError('未知参数：' + redactArgForMessage(raw))
   }
   if (out.help) return out
   for (const [k, label] of [['home', '--home'], ['out', '--out'], ['dshHome', '--dsh-home']]) {

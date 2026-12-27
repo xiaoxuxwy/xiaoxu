@@ -10,6 +10,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 export function resolveDshHome() {
   const raw = process.env.DSH_HOME
@@ -70,7 +71,7 @@ export function ignoredLegacyEnvs() {
 /** Absolute path of the dsh-xu-core package root from a module file URL.
  *  modules/<name>/lib/index.js -> three levels up = package root. */
 export function packageRootFrom(metaUrl, ups = 3) {
-  let dir = path.dirname(new URL(metaUrl).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
+  let dir = path.dirname(fileURLToPath(metaUrl))
   for (let i = 0; i < ups; i += 1) dir = path.dirname(dir)
   return dir
 }

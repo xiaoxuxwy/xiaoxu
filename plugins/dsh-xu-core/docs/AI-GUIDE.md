@@ -1,6 +1,6 @@
 # dsh-xu-core AI 权威使用指南（AI-GUIDE）
 
-> 本文档面向接入 `dsh-xu-core`（`v0.4.0`）的 AI Agent，提供 **7 个模块、共 27 个工具**的精确参数 Schema（与当前源码 100% 对齐），以及记忆管理、边界控制与安全红线规范。
+> 本文档面向接入 `dsh-xu-core`（`v0.6.0`）的 AI Agent，提供 **7 个模块、共 27 个工具**的精确参数 Schema（与当前源码 100% 对齐），以及记忆管理、边界控制与安全红线规范。
 
 ---
 
@@ -200,7 +200,7 @@
 ### 3.5 `shield` 模块（5 个工具）
 
 > **边界约束**：
-> - `v0.4.0` 默认关闭（`enabled: false`）；仅当用户在外部非信任通道接入场景主动开启时才使用。
+> - 自 `v0.4.0` 起默认关闭（`enabled: false`）；仅当用户在外部非信任通道接入场景主动开启时才使用。
 > - **绝对禁止**将用户本人会话或内部可信会话写入 `shield_record`。
 > - 识别结果仅作隔离区（`memory/state/social-shield.jsonl`）记录与提示，升级处置或定性均由用户拍板。
 
@@ -242,7 +242,7 @@
 ### 3.6 `wake` 模块（2 个工具）
 
 > **边界约束**：
-> - `v0.4.0` 默认关闭（`enabled: false` / `self.enabled: false`）。因为自唤醒会定时拉起会话并消耗用户模型额度，**未经用户明确指示，严禁调用 `wake_ctl(action="set")` 或 `free_mode(action="start")` 开启自动唤醒**。
+> - 自 `v0.4.0` 起默认关闭（`enabled: false` / `self.enabled: false`）。因为自唤醒会定时拉起会话并消耗用户模型额度，**未经用户明确指示，严禁调用 `wake_ctl(action="set")` 或 `free_mode(action="start")` 开启自动唤醒**。
 > - 由定时自唤醒触发进入新会话时，第一步必须先调 `wake_ctl(action="can_wake")`，若返回不允许则立即结束，不强行执行任务。
 
 #### 24. `wake_ctl`

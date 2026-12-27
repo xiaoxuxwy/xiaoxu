@@ -613,7 +613,10 @@ function canWake(nowInput = new Date()) {
   // C27：跨午夜窗口里「一天」从窗口起点算（18:00–09:00 的一夜算同一天），
   // maxPerDay 与连续 idle 熔断都不会在 00:00 被清零解封。
   const tk = wakeDayKey(now, matchedWindow)
-  const today = rows.filter((r) => dayKey(r.at) === tk)
+  // C27 修正：每条记录也按它自己的时间归入「窗口日」（凌晨记录归前一晚的窗口起点日），
+  // 不能拿 now 的窗口日去和记录的自然日 dayKey 直接比——否则 00:00-09:00 会取成昨天自然日。
+  const bucketKey = (r) => { const d = parseAt(r.at); return d ? wakeDayKey(d, matchedWindow) : '' }
+  const today = rows.filter((r) => bucketKey(r) === tk)
   if (today.length >= maxPerDay) {
     return { allowed: false, reason: `今天已醒 ${today.length} 次，到上限 ${maxPerDay}`, rule, todayCount: today.length, maxPerDay }
   }
@@ -759,20 +762,21 @@ function inWindow(d, win) {
   return a <= b ? m >= a && m < b : m >= a || m < b
 }
 
-function snapshot() {
+function snapshot(nowInput) {
   // Phase 2.5: snapshot() 是读路径（GET /state、wake_ctl status）→ 绝不写盘。
   // 过期行只在内存里滤掉；真正 purge() 只在启动 / wake_ctl log / wake_ctl purge 时做。
+  // nowInput 可选：供测试注入假时钟；默认 new Date()。
+  const now = nowInput instanceof Date ? nowInput : new Date()
   const all = loadLog()
-  const cutoff = Date.now() - KEEP_DAYS * 86400_000
+  const cutoff = now.getTime() - KEEP_DAYS * 86400_000
   const rows = all.filter((r) => { const d = parseAt(r.at); return d ? d.getTime() >= cutoff : true })
   const dropped = all.length - rows.length
   const s = settings()
-  const now = new Date()
-  const tk = (() => {
-    const w = activeWindowOf(s, now)
-    return w ? wakeDayKey(now, w) : todayKey(now)
-  })()
-  const today = rows.filter((r) => dayKey(r.at) === tk)
+  const activeWin = activeWindowOf(s, now)
+  const tk = activeWin ? wakeDayKey(now, activeWin) : todayKey(now)
+  // C27 修正：记录按自己的时间归入窗口日（与非跨夜时一样退化为自然日）。
+  const bucketKey = (r) => { const d = parseAt(r.at); if (!d) return ''; return activeWin ? wakeDayKey(d, activeWin) : dayKey(r.at) }
+  const today = rows.filter((r) => bucketKey(r) === tk)
 
   // 最近 7 天（含今天）
   const days = []
@@ -1164,7 +1168,8 @@ async function cancelAlarms(ctx, ids) {
     if (canEdit) {
       try {
         const r = await s.edit({ id, action: 'delete' })
-        ok = !!r?.deleted
+        // DSH 0.4：已被删除（或并发消失）的钟返回 { deleted:false, code:'schedule_not_found' }，按已删除处理。
+        ok = !!(r?.deleted || r?.code === 'schedule_not_found')
       } catch { /* 删失败进 failed */ }
     }
     ;(ok ? done : failed).push(id)

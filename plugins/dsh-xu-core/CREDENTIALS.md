@@ -8,13 +8,13 @@
 
 | 名称 | 位置 | 管理方式与恢复规则 |
 |---|---|---|
-| `.credentials.yaml` | `$DSH_HOME/.credentials.yaml`（Windows 默认 `%USERPROFILE%\.dsh\.credentials.yaml`） | 由 DSH `0.3.0-rc.2` 官方登录流程生成并管理，存放宿主账号与模型 API Key。**严禁手动明文复制、严禁进入恢复包、严禁粘贴进日志或对话。** 迁移新机时直接通过 DSH 登录界面重新认证或填写模型 Key。 |
+| `.credentials.yaml` | `$DSH_HOME/.credentials.yaml`（Windows 默认 `%USERPROFILE%\.dsh\.credentials.yaml`） | 由 DSH `0.3.0-rc.2` / `0.4.0-rc.1` 官方登录流程生成并管理，存放宿主账号与模型 API Key。**严禁手动明文复制、严禁进入恢复包、严禁粘贴进日志或对话。** 迁移新机时直接通过 DSH 登录界面重新认证或填写模型 Key。 |
 
 ---
 
 ## 2. 可选扩展凭据检查（`XU_EXTRA_CREDENTIALS`）
 
-在 `v0.4.0` 公共版中，`scripts/health_check.py` 默认**不再**预设任何私人第三方工具凭据清单。
+自 `v0.4.0` 公共版起，`scripts/health_check.py` 默认**不再**预设任何私人第三方工具凭据清单。
 
 如果您的本地工作流依赖自定义的外部工具或第三方通道凭据文件（通常存放在 `$DSH_HOME/` 下），并希望将其纳入「体检」页签的缺失检查中，可以通过环境变量 `XU_EXTRA_CREDENTIALS` 显式声明：
 
@@ -55,7 +55,7 @@
 
 ## 5. 新机迁移与回填步骤
 
-1. 在目标机器安装同版 DSH（`0.3.0-rc.2`），通过 DSH 官方登录流程重建 `$DSH_HOME/.credentials.yaml` 与模型 Key。
+1. 在目标机器安装同版 DSH（`0.3.0-rc.2` 或 `0.4.0-rc.1`），通过 DSH 官方登录流程重建 `$DSH_HOME/.credentials.yaml` 与模型 Key。
 2. 如使用了自定义扩展工具且配置了 `XU_EXTRA_CREDENTIALS`，请通过密码管理器自行将对应凭据文件放回 `$DSH_HOME/`。
 3. 如启用了 `cerebrum` 的 `api.token`，请在 `$DSH_HOME/cerebrum/config.json` 中重新生成本地随机令牌。
 4. 运行只读诊断确认环境健康：

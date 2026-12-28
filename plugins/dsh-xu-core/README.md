@@ -44,6 +44,8 @@ JavaScript 宿主模块（`lib/shared/paths.js`）与 Windows 封装脚本（`sc
 
 ## 安装与配置
 
+> **给使用者 AI 的接入说明**：装好后先看 [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md)——怎么找 / 接上已有记忆目录、首次启动会发生什么、哪些事不能自己动。
+
 ### 1. Cordis Bundle 结构（A+ 12 行）
 
 包根目录的 `cordis.patch.yml` 定义了 1 个根行 + 11 个子模块（共 12 行）：

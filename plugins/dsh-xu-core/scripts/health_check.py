@@ -22,6 +22,7 @@ import glob
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -39,6 +40,24 @@ def _default_root():
     if v:
         return v
     dh = os.environ.get("DSH_HOME", "").strip() or os.path.join(os.path.expanduser("~"), ".dsh")
+    # 2026-12-28 修：与 lib/shared/paths.js defaultWorkspaceRoot() 同规则——若
+    # $DSH_HOME/cerebrum/config.json 的 dataDir 指向 <root>/memory/cerebrum/<store>，
+    # 回推 <root>。没有这一步时面板查的是空的 xu-core-workspace（全绿假象）。
+    try:
+        cfg = os.path.join(dh, "cerebrum", "config.json")
+        if os.path.isfile(cfg):
+            with io.open(cfg, encoding="utf-8") as fh:
+                j = json.load(fh)
+            raw = (j.get("dataDir") or "").strip() if isinstance(j, dict) else ""
+            if raw:
+                _p = os.path.abspath(raw)
+                m = re.match(r"^(.*)[\\/]memory[\\/]cerebrum[\\/][^\\/]+[\\/]?$", _p, re.I)
+                if m and m.group(1):
+                    cand = os.path.abspath(m.group(1))
+                    if os.path.isdir(cand):
+                        return cand
+    except Exception:
+        pass
     return os.path.join(dh, "xu-core-workspace")
 
 

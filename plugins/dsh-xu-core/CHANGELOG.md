@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.2] - 2026-12-28
+
+修复体检面板在未设置 `XU_CORE_HOME` 时显示「全绿假象」的问题，并让「重新检查」不再被 25 秒缓存挡住。
+
+### Fixed
+
+- **体检脚本根目录回推**：`scripts/health_check.py` 以及包内 `scripts/deferred.py`、`scripts/mind.py`、`scripts/snapshot_memory.py`、`scripts/social_shield.py` 的 `_default_root()` 原先只认 `XU_CORE_HOME`，没有时直接用 `$DSH_HOME/xu-core-workspace`（空目录）；在插件进程里未设置该环境变量时，体检查的是空工作区，于是本地备份「暂无 dsh-backup-*.zip」、延后清单「还没有条目」、流程文档「未检测到 AGENTS.md」全部是假象。现在与 `lib/shared/paths.js` 的 `defaultWorkspaceRoot()` 同规则：若 `$DSH_HOME/cerebrum/config.json` 的 `dataDir` 指向 `<root>/memory/cerebrum/<store>`，回推 `<root>`；没有配置文件时仍回退到 `$DSH_HOME/xu-core-workspace`，`XU_CORE_HOME` 优先。
+- **体检接口缓存挡住手动刷新**：`modules/health/lib/index.js` 的 `runCheckCached(fresh = false)` 在 `?fresh=1` 时绕过 25 秒 TTL 缓存（仍复用进行中的 inflight 请求）；路由按查询参数传入 `fresh`。
+- **体检页「重新检查」没有反馈**：`lib/client.js` 的 HealthCard 增加 `refreshing` 状态；点击「重新检查」走 `load(true)` 请求 `?fresh=1`，按钮在请求期间禁用并显示「检查中…」（英文环境为 `Checking…`）。
+
+### Changed
+
+- 发布的包内含上述 5 个脚本的根目录回推修复与体检刷新改动（2026-12-28 07:20 本地修复，本次随 0.6.2 发布）。
+
 ## [0.6.1] - 2026-12-28
 
 修复 0.6.0 之后自查与自用部署中发现并确认的缺陷：跨夜窗口「今日」统计、自唤醒页挂载会话 ID、大脑页刷新与人格自定义称呼。**本版已发布到 npm（latest）与 GitHub main / Release v0.6.1。**

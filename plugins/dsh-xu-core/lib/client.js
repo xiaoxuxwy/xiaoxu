@@ -2589,6 +2589,7 @@ window.__ModuleLoader__.load({
     function HealthCard(props) {
       const t = props.t
       const [state, setState] = react.useState({ phase: 'loading', rows: [], bad: 0, warn: 0, at: '', error: '' })
+      const [refreshing, setRefreshing] = react.useState(false)
       // D37: 卸载守卫 + 请求序号（只认最后一次 load 的响应）
       const aliveRef = react.useRef(true)
       const seqRef = react.useRef(0)
@@ -2598,10 +2599,12 @@ window.__ModuleLoader__.load({
         return () => { aliveRef.current = false }
       }, [])
 
-      const load = react.useCallback(() => {
+      const load = react.useCallback((fresh) => {
         const seq = ++seqRef.current
+        const force = fresh === true
+        if (force) setRefreshing(true)
         setState((s) => ({ ...s, phase: 'loading', error: '' }))
-        fetch(API, { credentials: 'same-origin' })
+        fetch(force ? API + '?fresh=1' : API, { credentials: 'same-origin' })
           .then((r) => r.text().then((text) => ({ status: r.status, text })))
           .then(({ status, text }) => {
             if (status !== 200) throw new Error(`${status}`)
@@ -2618,6 +2621,9 @@ window.__ModuleLoader__.load({
           .catch((error) => {
             if (!aliveRef.current || seq !== seqRef.current) return
             setState({ phase: 'error', rows: [], bad: 0, warn: 0, at: '', error: String((error && error.message) || error) })
+          })
+          .finally(() => {
+            if (aliveRef.current && seq === seqRef.current && force) setRefreshing(false)
           })
       }, [])
 
@@ -2677,9 +2683,10 @@ window.__ModuleLoader__.load({
           h('button', {
             key: 'btn',
             type: 'button',
-            onClick: load,
-            style: { marginLeft: 'auto', height: 32, padding: '0 14px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l4)', background: 'var(--dsw-alias-bg-layer-3)', color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: 13, cursor: 'pointer' },
-          }, t('refresh')),
+            onClick: function () { load(true) },
+            disabled: refreshing,
+            style: { marginLeft: 'auto', height: 32, padding: '0 14px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l4)', background: 'var(--dsw-alias-bg-layer-3)', color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: 13, cursor: refreshing ? 'default' : 'pointer', opacity: refreshing ? 0.6 : 1 },
+          }, refreshing ? t('loading') : t('refresh')),
         ]),
         badRows.length + warnRows.length > 0 ? h('div', { key: 'issues' }, [
           h('div', { key: 'h', style: { fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', color: 'var(--dsw-alias-label-secondary)', marginBottom: 4 } }, '需要看'),

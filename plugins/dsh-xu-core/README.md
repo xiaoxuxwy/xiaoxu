@@ -1,9 +1,9 @@
 # dsh-xu-core (`Xu-Core`)
 
-> 面向 DSH（DeepSeek Harness）的本地优先认知记忆、节律唤醒与工程自检核心插件包（`v0.6.1` · 适配 DSH 0.4.0-rc.1）。
+> 面向 DSH（DeepSeek Harness）的本地优先认知记忆、节律唤醒与工程自检核心插件包（`v0.6.2` · 适配 DSH 0.4.0-rc.1）。
 
 
-> **v0.6.0 适配 DSH 0.4.0-rc.1**（v0.6.1 修复跨夜「今日」桶与挂载会话 ID 显示，见 CHANGELOG）：`engines.dsh` 拓宽为 `^0.3.0-rc.2 || ^0.4.0-rc.1`，继续支持 DSH 0.3.0-rc.2；在 DSH 0.4.0-rc.1（Windows 桌面版）上实测插件加载、五页签、记忆工具、体检、自唤醒调度正常（DSH 0.4 线目前为官方桌面 stable 通道的 RC 版本）。
+> **v0.6.0 适配 DSH 0.4.0-rc.1**（v0.6.1 修复跨夜「今日」桶与挂载会话 ID 显示；v0.6.2 修复体检脚本根目录回推与体检刷新，见 CHANGELOG）：`engines.dsh` 拓宽为 `^0.3.0-rc.2 || ^0.4.0-rc.1`，继续支持 DSH 0.3.0-rc.2；在 DSH 0.4.0-rc.1（Windows 桌面版）上实测插件加载、五页签、记忆工具、体检、自唤醒调度正常（DSH 0.4 线目前为官方桌面 stable 通道的 RC 版本）。
 > **v0.5.0 是缺陷修复发布**（v0.5.1 仅同步 README 与版本号）：按 0.4.0 全量源码体检清单修掉 5 条 P0、39 条 P1（另 5 条部分修复、2 条暂缓）；逐条说明与升级注意见 [CHANGELOG.md](CHANGELOG.md)——5-HT 在失败后可跌破 0.45 红线、旧 wake 配置缺 `enabled` 视作关闭、`ownerGate` 缺 cwd 改拒绝。
 ---
 
@@ -74,7 +74,7 @@ JavaScript 宿主模块（`lib/shared/paths.js`）与 Windows 封装脚本（`sc
 cd "$env:USERPROFILE\.dsh\profiles\desktop"
 npm install dsh-xu-core
 # 或使用打包产物：
-# npm install /path/to/dsh-xu-core-0.6.1.tgz
+# npm install /path/to/dsh-xu-core-0.6.2.tgz
 ```
 
 **方式 B：从本地源码目录链接（开发 / 离线部署）**

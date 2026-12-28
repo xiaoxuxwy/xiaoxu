@@ -89,8 +89,9 @@ const CACHE_TTL_MS = (() => {
 let cache = null // { at:number, result:object } — 只在 result.ok 为 true 时写入
 let inflight = null // Promise — 同一时刻只跑一个
 
-function runCheckCached() {
-  if (cache && Date.now() - cache.at < CACHE_TTL_MS) return Promise.resolve(cache.result)
+function runCheckCached(fresh = false) {
+  // fresh=true：用户手动「重新检查」时绕过 TTL 缓存（仍复用并发中的 inflight）
+  if (!fresh && cache && Date.now() - cache.at < CACHE_TTL_MS) return Promise.resolve(cache.result)
   if (inflight) return inflight
   inflight = runCheck()
     .then((result) => {
@@ -139,7 +140,8 @@ export function apply(ctx) {
           res.end(JSON.stringify({ ok: false, error: 'cross-origin rejected' }))
           return
         }
-        const result = await runCheckCached()
+        const fresh = /[?&]fresh=1(?:&|$)/.test(String(req.url || ''))
+        const result = await runCheckCached(fresh)
         res.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
           'cache-control': 'no-store',

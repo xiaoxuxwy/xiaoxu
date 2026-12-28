@@ -184,7 +184,18 @@ export const resolveConfig = (rowConfig, { home = resolveHome(), cwd = process.c
   } else if (fileConfig && fileConfig.dataDir && String(fileConfig.dataDir).trim().length > 0) {
     dir = String(fileConfig.dataDir); fixedDataDir = true
   } else {
-    dir = path.join(homeDir, 'cerebrum', workspaceSlug(cwdDir)); fixedDataDir = false
+    // Fresh install (no config dataDir, no XU_CORE_HOME): align with
+    // lib/shared/paths.js defaultWorkspaceRoot() and the Python scripts'
+    // _default_root() -> $DSH_HOME/xu-core-workspace, store at
+    // <root>/memory/cerebrum/default.
+    // Existing installs whose legacy default dir ($DSH_HOME/cerebrum/<slug>)
+    // already holds data keep using it, so an upgrade never silently
+    // switches to an empty store.
+    const legacyDir = path.join(homeDir, 'cerebrum', workspaceSlug(cwdDir))
+    let legacyHasData = false
+    try { legacyHasData = fs.statSync(legacyDir).isDirectory() && fs.readdirSync(legacyDir).length > 0 } catch {}
+    dir = legacyHasData ? legacyDir : path.join(homeDir, 'xu-core-workspace', 'memory', 'cerebrum', 'default')
+    fixedDataDir = false
   }
 
   // C-03 unconditional fail-closed vs fresh-empty cold-start auto-init:

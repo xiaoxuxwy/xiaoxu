@@ -7,7 +7,7 @@
 //
 // Usage:
 //   ELECTRON_RUN_AS_NODE=1 node scripts/doctor.mjs --home <root> --dsh-home <DSH_HOME> \
-//     [--json] [--web-url <baseUrl>] [--cerebrum-api <baseUrl>]
+//     [--json] [--web-url <baseUrl>] [--cerebrum-api <baseUrl>] [--dsh-version <v>] [--package-json <path>]
 //
 // Exit codes: 0 = no fail (warn / skip are not failures) · 1 = at least one fail · 2 = usage / environment error
 
@@ -50,7 +50,7 @@ const USAGE = [
   'dsh-xu-core doctor（只读检查）',
   '',
   '用法：',
-  '  ELECTRON_RUN_AS_NODE=1 node scripts/doctor.mjs --home <root> --dsh-home <DSH_HOME> [--allow-empty] [--min-episodes <N>] [--json] [--web-url <baseUrl>] [--cerebrum-api <baseUrl>]',
+  '  ELECTRON_RUN_AS_NODE=1 node scripts/doctor.mjs --home <root> --dsh-home <DSH_HOME> [--allow-empty] [--min-episodes <N>] [--json] [--web-url <baseUrl>] [--cerebrum-api <baseUrl>] [--dsh-version <v>] [--package-json <path>]',
   '',
   '必填：',
   '  --home <root>            数据根 XU_CORE_HOME（例如 %USERPROFILE%\\.dsh\\xu-core-workspace）',
@@ -62,6 +62,8 @@ const USAGE = [
   '  --web-url <baseUrl>      在线检查：GET <baseUrl>/api/xu-core/config（2xx + JSON）与 GET <baseUrl>/ 的 HTML 含 dsh-xu-core；超时 5s，失败 = fail',
   '  --cerebrum-api <baseUrl> 在线检查：GET <baseUrl>/state，要求 memory.episodes 是 ≥N（默认 0）的数字；超时 5s，失败 = fail',
   '                           （两个 URL 只传基地址，不带 ?query/#hash，免得 token 进命令行）',
+  '  --dsh-version <v>        宿主 DSH 版本（如 0.4.0-rc.1），用于校验 engines.dsh 范围；也读环境变量 DSH_VERSION，再回退读 DSH_INSTALL_DIR/package.json 的 version。engines.dsh 声明合法但拿不到宿主版本时该项 skip',
+  '  --package-json <path>    覆盖要检查的 package.json 路径（默认包内 scripts/../package.json；供 fixture 校验用）',
   '  --help, -h               显示本帮助',
   '',
   '退出码：0 = 全过（warn / skip 不算失败）· 1 = 有 fail · 2 = 用法或环境错',
@@ -94,8 +96,8 @@ export function redactErrorText(input) {
 }
 
 function parseArgs(argv) {
-  const out = { home: '', dshHome: '', json: false, allowEmpty: false, minEpisodes: 0, webUrl: '', cerebrumApi: '', help: false }
-  const takes = new Set(['--home', '--dsh-home', '--web-url', '--cerebrum-api', '--min-episodes'])
+  const out = { home: '', dshHome: '', json: false, allowEmpty: false, minEpisodes: 0, webUrl: '', cerebrumApi: '', dshVersion: '', packageJson: '', help: false }
+  const takes = new Set(['--home', '--dsh-home', '--web-url', '--cerebrum-api', '--min-episodes', '--dsh-version', '--package-json'])
   for (let i = 0; i < argv.length; i += 1) {
     const raw = argv[i]
     let a = raw
@@ -118,6 +120,8 @@ function parseArgs(argv) {
       else if (a === '--dsh-home') out.dshHome = v
       else if (a === '--web-url') out.webUrl = v
       else if (a === '--cerebrum-api') out.cerebrumApi = v
+      else if (a === '--dsh-version') out.dshVersion = v
+      else if (a === '--package-json') out.packageJson = v
       else if (a === '--min-episodes') {
         const n = Number(v)
         if (!Number.isInteger(n) || n < 0) throw new UsageError('--min-episodes 必须是非负整数')
@@ -181,11 +185,196 @@ function safeJson(p) {
 
 // ---------- a) package.json ----------
 
-function checkPackageJson() {
-  const p = path.join(PKG_ROOT, 'package.json')
+// semver 纯函数（导出供测试）：不带第三方依赖，只覆盖 doctor 需要的版本校验与
+// npm 风格的常见 range 写法：^x.y.z、~x.y.z、>= <= > < =、裸 x.y.z、a - b、*、||。
+const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
+
+export function parseSemver(input) {
+  if (typeof input !== 'string') return null
+  const m = input.match(SEMVER_RE)
+  if (!m) return null
+  return {
+    major: Number(m[1]),
+    minor: Number(m[2]),
+    patch: Number(m[3]),
+    prerelease: m[4] ? m[4].split('.') : [],
+    build: m[5] || '',
+  }
+}
+
+// semver 2.0.0 优先级比较：build metadata 不计入；无 prerelease 的高于有 prerelease 的。
+export function compareSemver(a, b) {
+  for (const k of ['major', 'minor', 'patch']) {
+    if (a[k] !== b[k]) return a[k] < b[k] ? -1 : 1
+  }
+  const ap = a.prerelease
+  const bp = b.prerelease
+  if (!ap.length && !bp.length) return 0
+  if (!ap.length) return 1
+  if (!bp.length) return -1
+  const n = Math.max(ap.length, bp.length)
+  for (let i = 0; i < n; i += 1) {
+    const x = ap[i]
+    const y = bp[i]
+    if (x === undefined) return -1
+    if (y === undefined) return 1
+    const xn = /^\d+$/.test(x)
+    const yn = /^\d+$/.test(y)
+    if (xn && yn) {
+      const d = Number(x) - Number(y)
+      if (d !== 0) return d < 0 ? -1 : 1
+      continue
+    }
+    if (xn !== yn) return xn ? -1 : 1
+    if (x !== y) return x < y ? -1 : 1
+  }
+  return 0
+}
+
+function makeVersion(major, minor, patch, prerelease = []) {
+  return { major, minor, patch, prerelease, build: '' }
+}
+
+// 返回 { ok: true, sets: [[{op,v}...], ...] }（OR 组）或 { ok: false, error }。
+export function parseRange(input) {
+  if (typeof input !== 'string') return { ok: false, error: '不是字符串' }
+  const text = input.trim()
+  if (!text) return { ok: false, error: '为空' }
+  const sets = []
+  for (const rawPart of text.split('||')) {
+    const part = rawPart.trim()
+    if (!part) return { ok: false, error: '|| 两侧存在空区间' }
+    const comparators = []
+    const hyphen = part.match(/^(\S+)\s+-\s+(\S+)$/)
+    if (hyphen) {
+      const lo = parseSemver(hyphen[1])
+      const hi = parseSemver(hyphen[2])
+      if (!lo || !hi) return { ok: false, error: '连字符范围版本不合法：' + part }
+      comparators.push({ op: '>=', v: lo }, { op: '<=', v: hi })
+      sets.push(comparators)
+      continue
+    }
+    for (const token of part.split(/\s+/)) {
+      const m = token.match(/^(\^|~|>=|<=|>|<|=)?(.+)$/)
+      const op = m[1] || ''
+      const verText = m[2]
+      if (!op && (verText === '*' || verText === 'x' || verText === 'X')) continue
+      const v = parseSemver(verText)
+      if (!v) return { ok: false, error: '无法解析比较器：' + token }
+      if (op === '^') {
+        let upper
+        if (v.major > 0) upper = makeVersion(v.major + 1, 0, 0, ['0'])
+        else if (v.minor > 0) upper = makeVersion(0, v.minor + 1, 0, ['0'])
+        else upper = makeVersion(0, 0, v.patch + 1, ['0'])
+        comparators.push({ op: '>=', v }, { op: '<', v: upper })
+      } else if (op === '~') {
+        comparators.push({ op: '>=', v }, { op: '<', v: makeVersion(v.major, v.minor + 1, 0, ['0']) })
+      } else {
+        comparators.push({ op: op || '=', v })
+      }
+    }
+    sets.push(comparators)
+  }
+  return { ok: true, sets }
+}
+
+function comparatorTest(v, c) {
+  const cmp = compareSemver(v, c.v)
+  if (c.op === '=') return cmp === 0
+  if (c.op === '>') return cmp > 0
+  if (c.op === '>=') return cmp >= 0
+  if (c.op === '<') return cmp < 0
+  if (c.op === '<=') return cmp <= 0
+  return false
+}
+
+// 返回 { ok: true, satisfied } 或 { ok: false, error }。不抛异常。
+// 预发布规则与 npm 一致：带 prerelease 的宿主版本，只有同 major.minor.patch 的
+// 比较器本身带 prerelease 时，才允许该 OR 组匹配。
+export function versionSatisfiesRange(versionStr, rangeStr) {
+  try {
+    const v = parseSemver(versionStr)
+    if (!v) return { ok: false, error: '宿主版本不是合法 semver：' + JSON.stringify(versionStr) }
+    const r = parseRange(rangeStr)
+    if (!r.ok) return { ok: false, error: '范围无法解析：' + r.error }
+    const satisfied = r.sets.some((set) => {
+      if (!set.every((c) => comparatorTest(v, c))) return false
+      if (!v.prerelease.length) return true
+      return set.some((c) => c.v.prerelease.length > 0 && c.v.major === v.major && c.v.minor === v.minor && c.v.patch === v.patch)
+    })
+    return { ok: true, satisfied }
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) }
+  }
+}
+
+function hostDshVersion(dshVersionArg) {
+  const arg = String(dshVersionArg || '').trim()
+  if (arg) return { version: arg, source: '--dsh-version' }
+  const envVer = (process.env.DSH_VERSION || '').trim()
+  if (envVer) return { version: envVer, source: 'DSH_VERSION' }
+  const inst = (process.env.DSH_INSTALL_DIR || '').trim()
+  if (inst) {
+    const p = path.join(inst, 'package.json')
+    if (isFile(p)) {
+      const r = safeJson(p)
+      const v = r.ok && r.value && typeof r.value === 'object' ? r.value.version : undefined
+      if (typeof v === 'string' && v.trim()) return { version: v.trim(), source: 'DSH_INSTALL_DIR/package.json' }
+    }
+  }
+  return { error: '未传 --dsh-version，环境无 DSH_VERSION，也未从 DSH_INSTALL_DIR/package.json 读到 version' }
+}
+
+function checkVersionAndEngines(j, p, opts = {}) {
+  const rawVer = j.version
+  if (typeof rawVer !== 'string' || !rawVer.trim()) {
+    fail('version', 'package.json 缺 version 或为空（' + p + '）')
+  } else if (!parseSemver(rawVer)) {
+    fail('version', 'version 不是合法 semver：' + JSON.stringify(rawVer) + '（要求 x.y.z，可带预发布/构建）')
+  } else {
+    pass('version', rawVer + ' 是合法 semver（' + p + '）')
+  }
+
+  const eng = j.engines
+  const rawDsh = eng && typeof eng === 'object' && !Array.isArray(eng) ? eng.dsh : undefined
+  if (rawDsh === undefined || rawDsh === null) {
+    fail('engines', '缺少 engines.dsh（' + p + '）')
+    return
+  }
+  if (typeof rawDsh !== 'string' || !rawDsh.trim()) {
+    fail('engines', 'engines.dsh 为空或不是字符串：' + JSON.stringify(rawDsh))
+    return
+  }
+  const rangeTxt = rawDsh.trim()
+  const range = parseRange(rangeTxt)
+  if (!range.ok) {
+    fail('engines', 'engines.dsh 不是可解析的范围：' + JSON.stringify(rangeTxt) + '（' + range.error + '）')
+    return
+  }
+  const host = hostDshVersion(opts.dshVersion)
+  if (host.error) {
+    skip('engines', 'engines.dsh=' + JSON.stringify(rangeTxt) + ' 已声明且可解析，但拿不到宿主 DSH 版本（' + host.error + '）；跳过范围校验')
+    return
+  }
+  const res = versionSatisfiesRange(host.version, rangeTxt)
+  if (!res.ok) {
+    fail('engines', 'engines.dsh=' + JSON.stringify(rangeTxt) + ' 校验失败：' + res.error + '（宿主版本来源：' + host.source + '）')
+    return
+  }
+  if (res.satisfied) pass('engines', '宿主 DSH ' + host.version + '（' + host.source + '）满足 engines.dsh=' + JSON.stringify(rangeTxt))
+  else fail('engines', '宿主 DSH ' + host.version + '（' + host.source + '）不满足 engines.dsh=' + JSON.stringify(rangeTxt))
+}
+
+function checkPackageJson(opts = {}) {
+  const p = opts.packageJson ? path.resolve(opts.packageJson) : path.join(PKG_ROOT, 'package.json')
   const r = safeJson(p)
-  if (!r.ok) return fail('package.json', '读不到或解析失败 ' + p + '：' + r.error)
-  const j = r.value || {}
+  if (!r.ok) {
+    fail('package.json', '读不到或解析失败 ' + p + '：' + r.error)
+    fail('version', '读不到或解析失败 ' + p + '：' + r.error)
+    fail('engines', '读不到或解析失败 ' + p + '：' + r.error)
+    return
+  }
+  const j = r.value && typeof r.value === 'object' && !Array.isArray(r.value) ? r.value : {}
   const bad = []
   if (j.name !== PKG_NAME) bad.push('name=' + JSON.stringify(j.name) + '（期望 ' + PKG_NAME + '）')
   const ex = j.exports && typeof j.exports === 'object' && !Array.isArray(j.exports) ? j.exports : null
@@ -194,8 +383,9 @@ function checkPackageJson() {
   const platform = j && j.dsh && j.dsh.client ? j.dsh.client.platform : undefined
   if (platform !== 'web') bad.push('dsh.client.platform=' + JSON.stringify(platform) + '（期望 web）')
   const ver = j.version ? 'v' + j.version : 'version 未写'
-  if (bad.length) return fail('package.json', ver + '；' + bad.join('；'))
-  pass('package.json', ver + '；name=' + j.name + '；exports 含 "." "./client" "./modules/*"；dsh.client.platform=web')
+  if (bad.length) fail('package.json', ver + '；' + bad.join('；'))
+  else pass('package.json', ver + '；name=' + j.name + '；exports 含 "." "./client" "./modules/*"；dsh.client.platform=web')
+  checkVersionAndEngines(j, p, opts)
 }
 
 // ---------- b) cordis.patch.yml (text-level parse; no third-party YAML) ----------
@@ -834,7 +1024,7 @@ async function main() {
   const home = path.resolve(args.home)
   const dshHome = path.resolve(args.dshHome)
 
-  checkPackageJson()
+  checkPackageJson({ packageJson: args.packageJson, dshVersion: args.dshVersion })
   checkPatch()
   checkPatchTemplate()
   checkData(home, { allowEmpty: args.allowEmpty })

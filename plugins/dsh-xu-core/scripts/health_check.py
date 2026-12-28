@@ -399,9 +399,11 @@ def check():
     try:
         import re
         _ext = r"\.(?:py|mjs|cmd|ps1)"
+        # scripts\ 前面若还是路径分隔符（memory\scripts\...、XiaohongshuSkills\scripts\...、
+        # GATE/scripts/...），那是子目录里的脚本，不是根级/包内 scripts，别误报成缺失引用。
         pat = re.compile(
             r"(?<![\w\\/])tools[\\/]([A-Za-z0-9_\-\.]+" + _ext + r")"
-            r"|(?<![\w\-])scripts[\\/]([A-Za-z0-9_\-\.]+" + _ext + r")"
+            r"|(?<![\w\-\\/])scripts[\\/]([A-Za-z0-9_\-\.]+" + _ext + r")"
         )
         docs = [os.path.join(ROOT, "AGENTS.md"), os.path.join(ROOT, "README-FIRST.md")]
         wiki_dir = os.path.join(ROOT, "memory", "wiki")

@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.3] - 2026-12-28
+
+修复全新安装默认数据根不一致，修正体检「文档引用」对子目录 `scripts/` 的误报，并补上 `doctor` 的 version / engines 检查。
+
+### Fixed
+
+- **全新安装的默认数据根不一致**：未设 `XU_CORE_HOME`、也没有 `cerebrum/config.json` 的 `dataDir` 时，`modules/cerebrum/lib/config.js` 原本把库建在 `$DSH_HOME/cerebrum/<cwd-slug>`，而 `lib/shared/paths.js` 与各 Python 脚本按 `$DSH_HOME/xu-core-workspace` 找根，体检/延后清单/快照会读到空目录。现在全新安装落到 `$DSH_HOME/xu-core-workspace/memory/cerebrum/default`；旧默认目录 `$DSH_HOME/cerebrum/<cwd-slug>` 已有数据时继续沿用，不静默换空库。新增 4 条回归测试（`test/mind-default-root.test.mjs`）。
+- **体检「文档引用」误报**：`scripts/health_check.py` 把路径中段的 `scripts/`（如 `memory\scripts\...`、`tools\XiaohongshuSkills\scripts\...`、`.../delivery-gate/scripts/...`）当成根级/包内 scripts，报「指向不存在的脚本」。现在正则排除前面已是路径分隔符的情形；`README-FIRST.md`、`workflows.md`、`roadmap.md` 里的简写路径也补全或改写。
+
+### Changed
+
+- **测试改用系统临时目录**：`test/` 下 20+ 个文件的硬编码本机路径（`D:\tmp\...`、用户目录下的 python.exe、`<repo>/../scratch`）全部改为 `os.tmpdir()` + `mkdtemp`，测试结束清理；Python 解释器改走 `resolvePython()`。不再依赖本机路径。
+
+### Added
+
+- **`doctor.mjs` 增加 `version` 与 `engines` 检查**：`version` 校验 package.json 版本为合法 semver；`engines` 校验 `engines.dsh` 存在且可解析，宿主版本（`--dsh-version` / `DSH_VERSION` / `DSH_INSTALL_DIR/package.json`）可得时校验是否满足范围，拿不到则 skip。内置 semver 范围匹配器（`^ ~ >= <= > < = a - b * ||`），无新依赖；新增 `--package-json <path>` 供 fixture 测试。新增 11 条测试，全量 135 条通过。
+
 ## [0.6.2] - 2026-12-28
 
 修复体检面板在未设置 `XU_CORE_HOME` 时显示「全绿假象」的问题，并让「重新检查」不再被 25 秒缓存挡住。

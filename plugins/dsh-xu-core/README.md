@@ -262,6 +262,12 @@ $env:ELECTRON_RUN_AS_NODE = "1"
 
 ---
 
+## 反馈与支持
+
+- **遇到 Bug / 安装问题**：请到 [Issues](https://github.com/xiaoxuxwy/xiaoxu/issues) 提交，写清 DSH 版本、`dsh-xu-core` 版本、报错信息和最小复现步骤（**不要贴 token / 密码 / 记忆原文**）。
+- **用法问答、想法、Show and tell**：欢迎到 [Discussions](https://github.com/xiaoxuxwy/xiaoxu/discussions) 交流。
+- 升级后请重启 DSH；发版前先看 [CHANGELOG.md](CHANGELOG.md)。
+
 ## 相关文档
 
 - [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
@@ -269,5 +275,6 @@ $env:ELECTRON_RUN_AS_NODE = "1"
 - [docs/RESTORE.md](docs/RESTORE.md) — 灾难恢复与迁移手册
 - [docs/RULES.md](docs/RULES.md) — 通用 Agent 安全与行为规则模板
 - [docs/AI-GUIDE.md](docs/AI-GUIDE.md) — 面向 AI 的 27 个工具权威参考手册
+- [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md) — 给使用者 AI 的接入说明（找 / 接上已有记忆目录）
 - [docs/templates/SOUL.example.md](docs/templates/SOUL.example.md) — 空白人格模板与虚构示例
 - [docs/templates/AGENTS-snippet.md](docs/templates/AGENTS-snippet.md) — 可直接嵌入 `AGENTS.md` 的指令片段

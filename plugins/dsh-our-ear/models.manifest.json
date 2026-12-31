@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "name": "dsh-our-ear-models",
+  "updated": "2026-12-31",
+  "notes": "所有模型文件都带 size_bytes 与 sha256；install.ps1 校验通过才落地。target 相对 <EAR_HOME>/models/（用 / 分隔）。archive 条目的 size_bytes/sha256 指压缩包本身；verify_files 是解压后必须逐项匹配的文件。",
+  "groups": {
+    "core": "离线分析必需：SenseVoice 字轨 + VAD + 说话人 + 事件标签（约 272 MB）",
+    "m2": "深听模型 MiDashengLM 0.6B Q4（约 725 MiB）：按需加载；还需自备 llama-cli（见 docs/INSTALL.md），安装器不提供",
+    "m3": "流式中文 ASR（streaming zipformer zh-int8，约 126 MiB）：按需加载"
+  },
+  "ffmpeg": {
+    "version": "9.0.2-essentials_build",
+    "url": "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip",
+    "size_bytes": 114768076,
+    "sha256": "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba",
+    "source": "gyan.dev 官方固定版本包（ffmpeg-9.0.2-essentials_build.zip.sha256）",
+    "target_dir": "bin",
+    "files": ["ffmpeg.exe", "ffprobe.exe"]
+  },
+  "models": [
+    {
+      "id": "sensevoice-model-int8",
+      "group": "core",
+      "kind": "file",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx",
+      "size_bytes": 239233841,
+      "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+      "target": "sensevoice/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/model.int8.onnx",
+      "note": "SenseVoice int8 主模型（HF 单文件镜像 csukuangfj 官方仓；LFS oid 与本机已下载文件 sha256 一致）"
+    },
+    {
+      "id": "sensevoice-tokens",
+      "group": "core",
+      "kind": "file",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt",
+      "size_bytes": 315894,
+      "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
+      "target": "sensevoice/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tokens.txt",
+      "note": "SenseVoice 词表"
+    },
+    {
+      "id": "vad-silero-v5",
+      "group": "core",
+      "kind": "file",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad_v5.onnx",
+      "size_bytes": 2313101,
+      "sha256": "6b99cbfd39246b6706f98ec13c7c50c6b299181f2474fa05cbc8046acc274396",
+      "target": "hearing/vad/silero_vad_v5.onnx",
+      "note": "Silero VAD v5（MIT）；sha256 取自本机已下载文件"
+    },
+    {
+      "id": "speaker-campplus-zh-en-16k",
+      "group": "core",
+      "kind": "file",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+      "size_bytes": 28281165,
+      "sha256": "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
+      "target": "hearing/speaker/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+      "note": "CAM++ 中英双语说话人嵌入（3D-Speaker Apache-2.0）；注意 release tag 拼写 speaker-recongition-models"
+    },
+    {
+      "id": "events-ced-mini-model",
+      "group": "core",
+      "kind": "file",
+      "url": "https://huggingface.co/k2-fsa/sherpa-onnx-ced-mini-audio-tagging-2024-04-19/resolve/main/model.int8.onnx",
+      "size_bytes": 10451715,
+      "sha256": "ff29f39f9fbe637f72535160e9d006d61d872fdab0fce838672265b9b38cf946",
+      "target": "hearing/events/ced-mini/model.int8.onnx",
+      "note": "CED-mini 事件标签 int8 模型"
+    },
+    {
+      "id": "events-ced-mini-labels",
+      "group": "core",
+      "kind": "file",
+      "url": "https://huggingface.co/k2-fsa/sherpa-onnx-ced-mini-audio-tagging-2024-04-19/resolve/main/class_labels_indices.csv",
+      "size_bytes": 14675,
+      "sha256": "cdd1049833c4b86127c2773ac0d14a2754b6a6d0d1798002ed5c66e699708429",
+      "target": "hearing/events/ced-mini/class_labels_indices.csv",
+      "note": "CED 标签表（AudioSet 527 类）"
+    },
+    {
+      "id": "streaming-zipformer-zh-int8-2025-06-30",
+      "group": "m3",
+      "kind": "archive",
+      "archive_type": "tar.bz2",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2",
+      "size_bytes": 132634597,
+      "sha256": "5a2832047ea1f97dd0dc595b816c230c4bafad65cfc0341fa57517cadc50afd0",
+      "target": "hearing/streaming/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30",
+      "verify_files": [
+        {
+          "path": "encoder.int8.onnx",
+          "size_bytes": 161141793,
+          "sha256": "5ac51e27981bb4dab01bb9be4958453ba50c3b61c063ddda0eab23fd3671aa4f"
+        },
+        {
+          "path": "decoder.onnx",
+          "size_bytes": 5165083,
+          "sha256": "06522ad63cec0fdf6809f4e1db9bb4f7d710c34582e3b35db62ac60eccafac7e"
+        },
+        {
+          "path": "joiner.int8.onnx",
+          "size_bytes": 1033416,
+          "sha256": "b34584dc6f561089e1d747fedebb3765f2caa72c927ef54d7ca55e5ae40a814b"
+        },
+        {
+          "path": "tokens.txt",
+          "size_bytes": 20628,
+          "sha256": "6193c7ea1c96d0d9a1e9652789b40d13a8a913b434a5451e93158f5a09fd6652"
+        }
+      ],
+      "note": "压缩包内含同名顶层目录与 test_wavs/README.md；sha256 与 GitHub Release asset digest 一致；verify_files 用本机已解压文件实测"
+    },
+    {
+      "id": "midasheng-backbone-q4_k_m",
+      "group": "m2",
+      "kind": "file",
+      "url": "https://huggingface.co/mispeech/midashenglm-0.6b-gguf/resolve/main/backbone-Q4_K_M.gguf",
+      "size_bytes": 397043776,
+      "sha256": "9e20751284cdf195b026c1bf44fa1cff0ba1861a5e29ea84faad7134e71af03a",
+      "target": "hearing/midasheng/backbone-Q4_K_M.gguf",
+      "note": "MiDashengLM 0.6B Q4_K_M backbone（apache-2.0）；还需配套 mmproj 与自备 llama-cli"
+    },
+    {
+      "id": "midasheng-mmproj-f32",
+      "group": "m2",
+      "kind": "file",
+      "url": "https://huggingface.co/mispeech/midashenglm-0.6b-gguf/resolve/main/mmproj-f32.gguf",
+      "size_bytes": 362967072,
+      "sha256": "49f0e850f95456afe53deb94cdeee439619e373b8234c518a505286779f83b23",
+      "target": "hearing/midasheng/mmproj-f32.gguf",
+      "note": "MiDashengLM 0.6B 音频编码器投影（f32）"
+    }
+  ]
+}

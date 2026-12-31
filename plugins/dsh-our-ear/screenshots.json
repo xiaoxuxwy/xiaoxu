@@ -1,0 +1,8 @@
+{
+  "screenshots": [
+    "docs/screenshots/01-analysis-result.png",
+    "docs/screenshots/02-pipeline-processing.png",
+    "docs/screenshots/03-pipeline-done.png",
+    "docs/screenshots/04-resource-limits.png"
+  ]
+}

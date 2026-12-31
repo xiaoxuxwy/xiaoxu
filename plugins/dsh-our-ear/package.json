@@ -1,0 +1,49 @@
+{
+  "name": "dsh-our-ear",
+  "version": "0.2.4",
+  "type": "module",
+  "description": "侧耳 (dsh-our-ear)：给 DSH 装一只本地耳朵——音视频带时间戳转写、声学简表、说话人聚类、声音事件与锚点帧；按需深听、实时听、链接抓取、后台观测、总开关、拖放锁路径与内存预算。Host 工具与 Web 面板共用同一个本地 sidecar（127.0.0.1:18760）。",
+  "license": "MIT",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs/INSTALL.md",
+    "docs/CAPABILITIES.md",
+    "docs/LIMITATIONS.md",
+    "docs/AGENT-GUIDE.md",
+    "docs/screenshots/*.png",
+    "icon.svg",
+    "README.md",
+    "screenshots.json",
+    "sidecar/*.py",
+    "start-ear.cmd",
+    "install.ps1",
+    "requirements.txt",
+    "models.manifest.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=20",
+    "dsh": "^0.4.0-rc.1"
+  }
+}

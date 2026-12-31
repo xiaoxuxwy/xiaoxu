@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Side Ear",
+    "description": "Local audio and video analysis panel: timestamped transcripts, acoustic measurements, and anchor frames from the Side Ear sidecar on one page. Open it from \"Side Ear\" in the sidebar; drop an audio/video file to lock its path, seek playback by sentence, copy the current window card, use live listening, fetch links, and watch the backend (including resource limits). 11 agent tools and the panel both work through the local sidecar (Python uses the system pylib; no venv needed); cards are copied to the clipboard and cannot be sent to the current session directly. Run start-ear.cmd to start the local sidecar first."
+  }
+}

@@ -1,0 +1,13 @@
+# 侧耳（dsh-our-ear）· Python 依赖
+# 安装器 install.ps1 会把它们装进 <EAR_HOME>\pylib（pip --target；start-ear.cmd 会加 PYTHONPATH；不建 venv）。
+# 只装了这些、没有 git clone 时，sidecar 直接 import 其中的包即可（site-clean 可选）。
+
+# --- 核心（离线分析：SenseVoice 字轨 / VAD / 说话人嵌入 / 事件标签 / 声学 DSP）---
+numpy
+sherpa-onnx
+onnxruntime
+
+# --- 实时听（可选）---
+# soundcard 只用于麦克风/系统回环的实时听，离线分析不需要它。
+# install.ps1 把它当可选组件：缺或安装失败只警告「实时听可选组件未装，离线功能不受影响」，不判安装失败。
+soundcard

@@ -1,0 +1,6 @@
+# dsh-our-ear bundle patch.
+# 只挂一行：Host 工具（ear_*）与 Web 路由（/api/our-ear/*）都在 lib/index.js 的 apply() 里注册；
+# Client 面板由 package.json 的 dsh.client 发现（./client）。
+- insert:
+    - id: our-ear
+      name: 'dsh-our-ear'

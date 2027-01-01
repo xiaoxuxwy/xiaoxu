@@ -1,0 +1,48 @@
+{
+  "name": "dsh-our-sense-private",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "观听·见微 可选私有扩展（人脸档案室 + 实时观听窗）：人脸库 enroll/list/rename/delete/match、facial_cues 面部可见外观线索（不判断真实情绪）、本机摄像头 18780 实时观听（双闸清理、回看、实时线索）。全本地、默认摄像头关闭、需面板手动开启；数据不进公开包。",
+  "license": "MIT",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "camera/*.py",
+    "live/*.py",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "models.manifest.json",
+    "requirements.txt",
+    "our_sense_private_paths.py",
+    "face_lib/*.py",
+    "face_cue/*.py",
+    "face_cli.py",
+    "cue_cli.py"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=20",
+    "dsh": "^0.4.0-rc.1"
+  }
+}

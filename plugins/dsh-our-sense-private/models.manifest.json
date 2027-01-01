@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "generated_at": "2027-01-01T19:32:52+08:00",
+  "name": "dsh-our-sense-private-models",
+  "models_root_env": "OUR_SENSE_MODELS_DIR",
+  "notes": "推荐模型清单（仅推荐，非强制、非随包分发；是否使用、来源选择与许可遵守由用户自行决定）。dsh-our-sense-private（私有扩展：人脸档案室 + facial_cue）模型清单：只放私有用到的 face / face_cue 三条（YuNet、SFace、FER+），字段与公开包清单一致。完整清单（公开包全部 + 这三条）在公开包 tools/our-sense/models.manifest.json；本文件是同一批条目的精简副本，路径仍按 <models_root>/<models_dir>/<file>：<models_root> 默认 <workspace>/models，可用 OUR_SENSE_MODELS_DIR 指定；FACE_MODEL_DIR 覆盖 face 目录、FACE_CUE_MODEL_DIR 覆盖 face_cue 目录。全部 source_verified=true（远端文件实测 sha256 与本机一致，2027-01-01）。下载/校验用公开包的 scripts/fetch_models.py：在公开包目录运行 `python scripts/fetch_models.py --models-root <dir> --package private`（或 `--package all`），或把本文件传给 `--manifest <本文件路径> --package private`（或 `--package all`）。模型权重不随包分发；私有模型只存本机、不上传。",
+  "models": [
+    {
+      "id": "face-yunet-2023mar",
+      "role": "人脸检测 YuNet（私有扩展 face_lib；仅本机自用）",
+      "package": "private",
+      "models_dir": "vision/face",
+      "file": "face_detection_yunet_2023mar.onnx",
+      "size_bytes": 232589,
+      "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+      "urls": [
+        "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+      ],
+      "source_verified": true,
+      "license": "MIT",
+      "license_note": "OpenCV Zoo 模型目录（models/face_detection_yunet）标 MIT；face_lib/engine.py 注释标 MIT；远端文件 sha256 与本机实测一致（2027-01-01）。",
+      "required": true,
+      "note": "文件名须与 engine.py DET_MODEL 一致；FACE_MODEL_DIR 可覆盖目录。"
+    },
+    {
+      "id": "face-sface-2021dec",
+      "role": "人脸识别嵌入 SFace（私有扩展 face_lib；仅本机自用）",
+      "package": "private",
+      "models_dir": "vision/face",
+      "file": "face_recognition_sface_2021dec.onnx",
+      "size_bytes": 38696353,
+      "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+      "urls": [
+        "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx"
+      ],
+      "source_verified": true,
+      "license": "Apache-2.0",
+      "license_note": "OpenCV Zoo 模型目录（models/face_recognition_sface）标 Apache-2.0；face_lib/engine.py 注释标 Apache-2.0；远端文件 sha256 与本机实测一致（2027-01-01）。",
+      "required": true,
+      "note": "文件名须与 engine.py REC_MODEL 一致；FACE_MODEL_DIR 可覆盖目录。"
+    },
+    {
+      "id": "face-cue-ferplus-8",
+      "role": "FER+ 面部可见外观线索（私有扩展 face_cue；外观线索，不是情绪识别）",
+      "package": "private",
+      "models_dir": "vision/face_cue",
+      "file": "emotion-ferplus-8.onnx",
+      "size_bytes": 35040571,
+      "sha256": "a2a2ba6a335a3b29c21acb6272f962bd3d47f84952aaffa03b60986e04efa61c",
+      "urls": [
+        "https://media.githubusercontent.com/media/onnx/models/main/validated/vision/body_analysis/emotion_ferplus/model/emotion-ferplus-8.onnx"
+      ],
+      "source_verified": true,
+      "license": "MIT",
+      "license_note": "ONNX Model Zoo 的 emotion_ferplus 目录 README 标 SPDX-License-Identifier: MIT（本机 models/vision/face_cue/MODEL_INFO.md 记录，2026-12-31 抓取）；远端 media.githubusercontent.com 文件 sha256 与本机实测一致（2027-01-01）。",
+      "required": true,
+      "note": "来源页 https://github.com/onnx/models/tree/main/validated/vision/body_analysis/emotion_ferplus ；face_cue/cues.py MODEL_FILE 与 MODEL_SHA256 与本条一致；FACE_CUE_MODEL_DIR 可覆盖目录。"
+    }
+  ],
+  "runtimes": []
+}

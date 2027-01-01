@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "观听·见微 · 私有增强",
+    "description": "观听·见微 自用私有增强（dsh-our-sense-private，不进公开包）：独立侧栏「观听·见微 · 私有」（锁形徽标），两页签——人脸档案室（人脸库状态/添加/匹配/改名/删除/匿名聚类/外观线索）与实时观听窗（默认关，只有本面板按钮能开，心跳 15s、45s 未续自动关，一键全停）。6 个 Agent 工具（face_library_add / face_library_list / face_library_name / face_library_delete / face_library_match / facial_cues）只在本机运行，没有任何 Agent 工具能开摄像头；数据只在本机，不上传、不外发。面部线索仅为可见外观线索（model_inference），不判断真实情绪；仅自用，不用于非法用途。"
+  }
+}

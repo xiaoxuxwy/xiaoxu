@@ -1,0 +1,13 @@
+# 发布包排除项（npm pack 二次保险；files 白名单已只收 *.py 与运行所需文件）
+**/__pycache__/**
+**/*.pyc
+**/*.pyo
+.pytest_cache/**
+*.log
+*.tmp
+p0/**
+data/**
+tmp/**
+test/**
+**/node_modules/**
+.git/**

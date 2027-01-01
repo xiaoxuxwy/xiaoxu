@@ -1,0 +1,28 @@
+# 发布包排除项（npm pack 二次保险；files 白名单里已排除大部分，这里再挡住缓存/字节码/开发物）
+**/__pycache__/**
+**/*.pyc
+**/*.pyo
+.pytest_cache/**
+*.log
+*.tmp
+
+# 第三方 scenedetect 副本：运行时由 requirements.txt 的 scenedetect 提供，不随包
+p0/pylib/**
+
+# 开发报告 / 夹具 / 压测脚本
+p0/**/REPORT.md
+p0/**/make_fixture*.py
+p0/**/bench.py
+p0/**/measure.py
+p0/**/results.json
+p0/vision/fixtures.py
+MICRO_PROBE_REPORT.md
+P*_REPORT.md
+P11_*.md
+
+# 用户数据 / 临时 / 测试
+data/**
+tmp/**
+test/**
+**/node_modules/**
+.git/**

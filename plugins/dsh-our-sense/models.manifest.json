@@ -1,0 +1,389 @@
+{
+  "schema_version": 1,
+  "generated_at": "2027-01-01T19:32:52+08:00",
+  "name": "dsh-our-sense-models",
+  "models_root_env": "OUR_SENSE_MODELS_DIR",
+  "notes": "推荐模型清单（仅推荐，非强制、非随包分发；是否使用、来源选择与许可遵守由用户自行决定）。观听·见微（dsh-our-sense）统一模型清单：公开包全部 + 私有扩展用到的 face / face_cue 条目（package 字段区分 public/private）。模型权重约 4.1 GB 不随包分发，本清单提供下载地址与 sha256 校验值，用 scripts/fetch_models.py 按图索骥。布局：<models_root>/<models_dir>/<file>；默认 <models_root>=<workspace>/models。环境变量 OUR_SENSE_MODELS_DIR 可指定 models 根；VLM 目录/文件名另有 SENSE_VLM_DIR / SENSE_VLM_MODEL / SENSE_VLM_MMPROJ，音频侧耳沿用 EAR_MODELS_DIR / EAR_HOME，私有 face 用 FACE_MODEL_DIR、face_cue 用 FACE_CUE_MODEL_DIR。llama-cli.exe 不是模型、不在 models 根下：默认找 <workspace>/tools/llama-midasheng/build-vulkan/bin/llama-cli.exe（可用 SENSE_LLAMA_CLI 指向任意位置，或把 llama.cpp 官方 release 解压到 <workspace>/tools/llama-midasheng/），见顶层 runtimes；CPU 构建可放 build-cpu/bin/llama-cli.exe 并以 SENSE_LLAMA_CLI 指定。source_verified=true 表示 urls 指向的远端文件已实测存在，且大小与 sha256 与本机实测一致，或来自第一代侧耳 manifest 的已核条目（本机实测哈希与之一致）；false 只出现在 runtimes 的 manual 项（需人工补链接/版本）。required=true 表示默认核心链路必需（公开：SenseVoice、VAD、speaker、CED；私有：face、face_cue）；false 表示按需/可选增强（VLM 深看、YOLOX 物体轨迹、流式 ASR、MiDashengLM 深听）。streaming 条目带 archive 字段：文件在 sherpa-onnx 官方 tar.bz2 归档内，fetch_models.py 会先校验归档再取出并校验成员。nanodet_plus_m_320/416 是未启用的备用检测器，不在本清单。",
+  "models": [
+    {
+      "id": "vlm-qwen3-vl-2b-instruct-q4_k_m",
+      "role": "本地 VLM「按需深看」主模型（llama-cli 推理，可选增强）",
+      "package": "public",
+      "models_dir": "vision/vlm/Qwen3-VL-2B-Instruct",
+      "file": "Qwen3-VL-2B-Instruct-Q4_K_M.gguf",
+      "size_bytes": 1107410624,
+      "sha256": "858fcf2a39dc73b26dd86592cb0a5f949b59d1edb365d1dea98e46b02e955e56",
+      "urls": [
+        "https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/resolve/main/Qwen3-VL-2B-Instruct-Q4_K_M.gguf"
+      ],
+      "source_verified": true,
+      "license": "Apache-2.0",
+      "license_note": "模型本体 Apache-2.0：HF Qwen/Qwen3-VL-2B-Instruct 与量化仓 unsloth/Qwen3-VL-2B-Instruct-GGUF 的 cardData 均标 apache-2.0。量化文件来自 unsloth/Qwen3-VL-2B-Instruct-GGUF，HF API 的文件大小与 LFS sha256 均与本机实测一致（2027-01-01）。注意 Qwen 官方 GGUF 仓 Qwen/Qwen3-VL-2B-Instruct-GGUF 文件名不同（Qwen3VL-2B-Instruct-Q4_K_M.gguf），不是本条目来源。",
+      "required": false,
+      "note": "默认名见 vlm_client.py DEFAULT_MODEL_NAME；SENSE_VLM_MODEL 可覆盖。约 1.03 GiB。"
+    },
+    {
+      "id": "vlm-qwen3-vl-2b-instruct-mmproj-f16",
+      "role": "本地 VLM 深看的视觉投影 mmproj（与主模型配套，可选增强）",
+      "package": "public",
+      "models_dir": "vision/vlm/Qwen3-VL-2B-Instruct",
+      "file": "mmproj-F16.gguf",
+      "size_bytes": 819395232,
+      "sha256": "cd5a851d3928697fa1bd76d459d2cc409b6cf40c9d9682b2f5c8e7c6a9f9630f",
+      "urls": [
+        "https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/resolve/main/mmproj-F16.gguf"
+      ],
+      "source_verified": true,
+      "license": "Apache-2.0",
+      "license_note": "同上：模型本体 Apache-2.0；量化仓 unsloth/Qwen3-VL-2B-Instruct-GGUF（cardData apache-2.0），HF API 的文件大小与 LFS sha256 与本机实测一致（2027-01-01）。",
+      "required": false,
+      "note": "默认名见 vlm_client.py DEFAULT_MMPROJ_NAME；SENSE_VLM_MMPROJ 可覆盖。约 781 MiB。"
+    },
+    {
+      "id": "vision-objects-yolox-nano",
+      "role": "通用物体检测/轨迹 YOLOX-Nano ONNX（COCO-80，默认 2 fps 采样）",
+      "package": "public",
+      "models_dir": "vision/objects",
+      "file": "yolox_nano.onnx",
+      "size_bytes": 3659407,
+      "sha256": "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d",
+      "urls": [
+        "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx"
+      ],
+      "source_verified": true,
+      "license": "Apache-2.0",
+      "license_note": "Megvii YOLOX 官方 release 0.1.1rc0 asset；GitHub API 核对资产大小 3,659,407 B，远端文件 sha256 与本机实测一致（2027-01-01）。仓库 license=Apache-2.0，objects_proto.py 注释亦标 Apache-2.0。",
+      "required": false,
+      "note": "objects_proto.py MODEL_REGISTRY['yolox_nano'] 固定路径 <models_root>/vision/objects/yolox_nano.onnx（无 env 覆盖）。默认开启的视觉附加轨；缺失/失败时 objects_status=error，时间轴仍产出。"
+    },
+    {
+      "id": "sensevoice-model-int8",
+      "role": "SenseVoice 语音转写主模型（int8 ONNX）",
+      "package": "public",
+      "models_dir": "sensevoice/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+      "file": "model.int8.onnx",
+      "size_bytes": 239233841,
+      "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+      "urls": [
+        "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx"
+      ],
+      "source_verified": true,
+      "license": "由用户自行确认并遵守（未随包分发）",
+      "license_note": "第一代 tools/our-ear/models.manifest.json 已核条目（URL/sha256，本机实测哈希一致）。转换仓 csukuangfj/sherpa-onnx-sense-voice-... 未声明 license；导出目录自带 LICENSE 仅指向 modelscope/FunASR license 页。上游 FunASR 与 FunAudioLLM/SenseVoice 代码仓为 MIT（GitHub API 核对），转换权重许可未声明，由使用者自行向来源确认并遵守。；本包不随附权重，由用户自备。",
+      "required": true,
+      "note": "HF 单文件镜像（csukuangfj 官方仓）；target 与旧 manifest 一致。约 228 MiB。"
+    },
+    {
+      "id": "sensevoice-tokens",
+      "role": "SenseVoice 词表 tokens.txt",
+      "package": "public",
+      "models_dir": "sensevoice/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+      "file": "tokens.txt",
+      "size_bytes": 315894,
+      "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
+      "urls": [
+        "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt"
+      ],
+      "source_verified": true,
+      "license": "由用户自行确认并遵守（未随包分发）",
+      "license_note": "与 sensevoice-model-int8 同仓同口径（见该条 license_note）。；本包不随附权重，由用户自备。",
+      "required": true,
+      "note": "来自第一代 manifest；本机实测哈希一致。"
+    },
+    {
+      "id": "hearing-vad-silero-v5",
+      "role": "Silero VAD v5 语音活动检测",
+      "package": "public",
+      "models_dir": "hearing/vad",
+      "file": "silero_vad_v5.onnx",
+      "size_bytes": 2313101,
+      "sha256": "6b99cbfd39246b6706f98ec13c7c50c6b299181f2474fa05cbc8046acc274396",
+      "urls": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad_v5.onnx"
+      ],
+      "source_verified": true,
+      "license": "MIT",
+      "license_note": "第一代 manifest 记录为 MIT（Silero VAD v5）；本机实测哈希一致。上架前可再按 silero-vad 上游声明复核。",
+      "required": true,
+      "note": "来自第一代 manifest。约 2.2 MiB。"
+    },
+    {
+      "id": "hearing-speaker-campplus-zh-en-16k",
+      "role": "CAM++ 中英双语说话人嵌入（3D-Speaker，16k）",
+      "package": "public",
+      "models_dir": "hearing/speaker",
+      "file": "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+      "size_bytes": 28281165,
+      "sha256": "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
+      "urls": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
+      ],
+      "source_verified": true,
+      "license": "Apache-2.0",
+      "license_note": "第一代 manifest 记录为 3D-Speaker Apache-2.0；本机实测哈希一致。注意 release tag 拼写是 speaker-recongition-models（原文如此）。",
+      "required": true,
+      "note": "来自第一代 manifest。约 27.0 MiB。"
+    },
+    {
+      "id": "hearing-events-ced-mini-model",
+      "role": "CED-mini 声音事件标签模型（int8 ONNX，AudioSet 527 类）",
+      "package": "public",
+      "models_dir": "hearing/events/ced-mini",
+      "file": "model.int8.onnx",
+      "size_bytes": 10451715,
+      "sha256": "ff29f39f9fbe637f72535160e9d006d61d872fdab0fce838672265b9b38cf946",
+      "urls": [
+        "https://huggingface.co/k2-fsa/sherpa-onnx-ced-mini-audio-tagging-2024-04-19/resolve/main/model.int8.onnx"
+      ],
+      "source_verified": true,
+      "license": "由用户自行确认并遵守（未随包分发）",
+      "license_note": "第一代 manifest 已核条目（本机实测哈希一致）。转换仓 k2-fsa/sherpa-onnx-ced-mini-audio-tagging-2024-04-19 未声明 license；导出目录 README 记 converted from RicherMans/CED，而上游 RicherMans/CED 代码仓为 GPL-3.0（GitHub API 核对，2027-01-01）。转换权重许可由使用者自行确认。；本包不随附权重，由用户自备。",
+      "required": true,
+      "note": "来自第一代 manifest。约 10.0 MiB。"
+    },
+    {
+      "id": "hearing-events-ced-mini-labels",
+      "role": "CED 事件标签表 class_labels_indices.csv（AudioSet 527 类）",
+      "package": "public",
+      "models_dir": "hearing/events/ced-mini",
+      "file": "class_labels_indices.csv",
+      "size_bytes": 14675,
+      "sha256": "cdd1049833c4b86127c2773ac0d14a2754b6a6d0d1798002ed5c66e699708429",
+      "urls": [
+        "https://huggingface.co/k2-fsa/sherpa-onnx-ced-mini-audio-tagging-2024-04-19/resolve/main/class_labels_indices.csv"
+      ],
+      "source_verified": true,
+      "license": "由用户自行确认并遵守（未随包分发）",
+      "license_note": "与 hearing-events-ced-mini-model 同仓同口径（见该条 license_note）。；本包不随附权重，由用户自备。",
+      "required": true,
+      "note": "来自第一代 manifest。"
+    },
+    {
+      "id": "hearing-streaming-zipformer-zh-int8-encoder",
+      "role": "流式中文 ASR（streaming zipformer zh-int8）encoder",
+      "package": "public",
+      "models_dir": "hearing/streaming/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30",
+      "file": "encoder.int8.onnx",
+      "size_bytes": 161141793,
+      "sha256": "5ac51e27981bb4dab01bb9be4958453ba50c3b61c063ddda0eab23fd3671aa4f",
+      "urls": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2"
+      ],
+      "source_verified": true,
+      "license": "由用户自行确认并遵守（未随包分发）",
+      "license_note": "第一代 manifest 已核条目（归档 URL/sha256 与成员 verify_files，本机实测哈希一致）。转换仓未声明 license；导出目录 README 记 converted from yuekai/icefall-asr-multi-zh-hans-zipformer-large。权重许可由使用者自行确认。；本包不随附权重，由用户自备。",
+      "required": false,
+      "note": "流式中文 ASR 按需加载（旧 manifest group=m3）。文件在官方 tar.bz2 归档内，见本条 archive 字段。",
+      "archive": {
+        "id": "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30",
+        "archive_type": "tar.bz2",
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2",
+        "size_bytes": 132634597,
+        "sha256": "5a2832047ea1f97dd0dc595b816c230c4bafad65cfc0341fa57517cadc50afd0",
+        "member": "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30/encoder.int8.onnx"
+      }
+    },
+    {
+      "id": "hearing-streaming-zipformer-zh-int8-decoder",
+      "role": "流式中文 ASR（streaming zipformer zh-int8）decoder",
+      "package": "public",
+      "models_dir": "hearing/streaming/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30",
+      "file": "decoder.onnx",
+      "size_bytes": 5165083,
+      "sha256": "06522ad63cec0fdf6809f4e1db9bb4f7d710c34582e3b35db62ac60eccafac7e",
+      "urls": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2"
+      ],
+      "source_verified": true,
+      "license": "由用户自行确认并遵守（未随包分发）",
+      "license_note": "与 hearing-streaming-zipformer-zh-int8-encoder 同仓同口径（见该条 license_note）。；本包不随附权重，由用户自备。",
+      "required": false,
+      "note": "文件在官方 tar.bz2 归档内，见本条 archive 字段。",
+      "archive": {
+        "id": "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30",
+        "archive_type": "tar.bz2",
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2",
+        "size_bytes": 132634597,
+        "sha256": "5a2832047ea1f97dd0dc595b816c230c4bafad65cfc0341fa57517cadc50afd0",
+        "member": "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30/decoder.onnx"
+      }
+    },
+    {
+      "id": "hearing-streaming-zipformer-zh-int8-joiner",
+      "role": "流式中文 ASR（streaming zipformer zh-int8）joiner",
+      "package": "public",
+      "models_dir": "hearing/streaming/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30",
+      "file": "joiner.int8.onnx",
+      "size_bytes": 1033416,
+      "sha256": "b34584dc6f561089e1d747fedebb3765f2caa72c927ef54d7ca55e5ae40a814b",
+      "urls": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2"
+      ],
+      "source_verified": true,
+      "license": "由用户自行确认并遵守（未随包分发）",
+      "license_note": "与 hearing-streaming-zipformer-zh-int8-encoder 同仓同口径（见该条 license_note）。；本包不随附权重，由用户自备。",
+      "required": false,
+      "note": "文件在官方 tar.bz2 归档内，见本条 archive 字段。",
+      "archive": {
+        "id": "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30",
+        "archive_type": "tar.bz2",
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2",
+        "size_bytes": 132634597,
+        "sha256": "5a2832047ea1f97dd0dc595b816c230c4bafad65cfc0341fa57517cadc50afd0",
+        "member": "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30/joiner.int8.onnx"
+      }
+    },
+    {
+      "id": "hearing-streaming-zipformer-zh-int8-tokens",
+      "role": "流式中文 ASR（streaming zipformer zh-int8）词表 tokens.txt",
+      "package": "public",
+      "models_dir": "hearing/streaming/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30",
+      "file": "tokens.txt",
+      "size_bytes": 20628,
+      "sha256": "6193c7ea1c96d0d9a1e9652789b40d13a8a913b434a5451e93158f5a09fd6652",
+      "urls": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2"
+      ],
+      "source_verified": true,
+      "license": "由用户自行确认并遵守（未随包分发）",
+      "license_note": "与 hearing-streaming-zipformer-zh-int8-encoder 同仓同口径（见该条 license_note）。；本包不随附权重，由用户自备。",
+      "required": false,
+      "note": "文件在官方 tar.bz2 归档内，见本条 archive 字段。",
+      "archive": {
+        "id": "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30",
+        "archive_type": "tar.bz2",
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2",
+        "size_bytes": 132634597,
+        "sha256": "5a2832047ea1f97dd0dc595b816c230c4bafad65cfc0341fa57517cadc50afd0",
+        "member": "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30/tokens.txt"
+      }
+    },
+    {
+      "id": "hearing-midasheng-backbone-q4_k_m",
+      "role": "MiDashengLM 0.6B 深听模型 backbone（Q4_K_M，按需加载）",
+      "package": "public",
+      "models_dir": "hearing/midasheng",
+      "file": "backbone-Q4_K_M.gguf",
+      "size_bytes": 397043776,
+      "sha256": "9e20751284cdf195b026c1bf44fa1cff0ba1861a5e29ea84faad7134e71af03a",
+      "urls": [
+        "https://huggingface.co/mispeech/midashenglm-0.6b-gguf/resolve/main/backbone-Q4_K_M.gguf"
+      ],
+      "source_verified": true,
+      "license": "Apache-2.0",
+      "license_note": "HF mispeech/midashenglm-0.6b-gguf cardData license=apache-2.0（2027-01-01 经 HF API 核对）；第一代 manifest 同样标注 apache-2.0。",
+      "required": false,
+      "note": "第一代 manifest group=m2（深听按需）；需配套 mmproj 与 llama-cli。约 378.7 MiB。"
+    },
+    {
+      "id": "hearing-midasheng-mmproj-f32",
+      "role": "MiDashengLM 0.6B 音频编码器投影 mmproj（f32，按需加载）",
+      "package": "public",
+      "models_dir": "hearing/midasheng",
+      "file": "mmproj-f32.gguf",
+      "size_bytes": 362967072,
+      "sha256": "49f0e850f95456afe53deb94cdeee439619e373b8234c518a505286779f83b23",
+      "urls": [
+        "https://huggingface.co/mispeech/midashenglm-0.6b-gguf/resolve/main/mmproj-f32.gguf"
+      ],
+      "source_verified": true,
+      "license": "Apache-2.0",
+      "license_note": "同 hearing-midasheng-backbone-q4_k_m：HF 仓 cardData apache-2.0。",
+      "required": false,
+      "note": "第一代 manifest group=m2；本机实测哈希一致。约 346.2 MiB。"
+    },
+    {
+      "id": "face-yunet-2023mar",
+      "role": "人脸检测 YuNet（私有扩展 face_lib；仅本机自用）",
+      "package": "private",
+      "models_dir": "vision/face",
+      "file": "face_detection_yunet_2023mar.onnx",
+      "size_bytes": 232589,
+      "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+      "urls": [
+        "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+      ],
+      "source_verified": true,
+      "license": "MIT",
+      "license_note": "OpenCV Zoo 模型目录（models/face_detection_yunet）标 MIT；face_lib/engine.py 注释标 MIT；远端文件 sha256 与本机实测一致（2027-01-01）。",
+      "required": true,
+      "note": "私有包条目；完整清单在公开包 tools/our-sense/models.manifest.json，私有包 models.manifest.json 只保留 face/face_cue 三条。文件名须与 engine.py DET_MODEL 一致；FACE_MODEL_DIR 可覆盖目录。"
+    },
+    {
+      "id": "face-sface-2021dec",
+      "role": "人脸识别嵌入 SFace（私有扩展 face_lib；仅本机自用）",
+      "package": "private",
+      "models_dir": "vision/face",
+      "file": "face_recognition_sface_2021dec.onnx",
+      "size_bytes": 38696353,
+      "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+      "urls": [
+        "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx"
+      ],
+      "source_verified": true,
+      "license": "Apache-2.0",
+      "license_note": "OpenCV Zoo 模型目录（models/face_recognition_sface）标 Apache-2.0；face_lib/engine.py 注释标 Apache-2.0；远端文件 sha256 与本机实测一致（2027-01-01）。",
+      "required": true,
+      "note": "私有包条目；文件名须与 engine.py REC_MODEL 一致；FACE_MODEL_DIR 可覆盖目录。"
+    },
+    {
+      "id": "face-cue-ferplus-8",
+      "role": "FER+ 面部可见外观线索（私有扩展 face_cue；外观线索，不是情绪识别）",
+      "package": "private",
+      "models_dir": "vision/face_cue",
+      "file": "emotion-ferplus-8.onnx",
+      "size_bytes": 35040571,
+      "sha256": "a2a2ba6a335a3b29c21acb6272f962bd3d47f84952aaffa03b60986e04efa61c",
+      "urls": [
+        "https://media.githubusercontent.com/media/onnx/models/main/validated/vision/body_analysis/emotion_ferplus/model/emotion-ferplus-8.onnx"
+      ],
+      "source_verified": true,
+      "license": "MIT",
+      "license_note": "ONNX Model Zoo 的 emotion_ferplus 目录 README 标 SPDX-License-Identifier: MIT（本机 models/vision/face_cue/MODEL_INFO.md 记录，2026-12-31 抓取）；远端 media.githubusercontent.com 文件 sha256 与本机实测一致（2027-01-01）。",
+      "required": true,
+      "note": "私有包条目；来源页 https://github.com/onnx/models/tree/main/validated/vision/body_analysis/emotion_ferplus ；face_cue/cues.py MODEL_FILE 与 MODEL_SHA256 与本条一致；FACE_CUE_MODEL_DIR 可覆盖目录。"
+    }
+  ],
+  "runtimes": [
+    {
+      "id": "llama-cli-vulkan",
+      "role": "VLM 深看推理二进制（llama.cpp Vulkan 构建；不随包、需人工安装）",
+      "package": "public",
+      "kind": "runtime",
+      "manual": true,
+      "build": "vulkan",
+      "binary": "llama-cli.exe",
+      "default_path": "tools/llama-midasheng/build-vulkan/bin/llama-cli.exe",
+      "path_relative_to": "workspace",
+      "size_bytes": 79275776,
+      "sha256": "1e214f59571dfa2a8fbb4d2c37696437950593c6f36bbfcea9a752431848c5eb",
+      "urls": [
+        "https://github.com/ggml-org/llama.cpp/releases"
+      ],
+      "source_verified": false,
+      "license": "MIT",
+      "license_note": "llama.cpp 代码/构建为 MIT（GitHub API 核对 ggml-org/llama.cpp license=MIT）。官方 release（2027-01-01 实测最新可见 b13880）提供 llama-b13880-bin-win-vulkan-x64.zip / llama-b13880-bin-win-cpu-x64.zip；本机 build-vulkan 二进制为本地构建产物，size_bytes/sha256 仅记录本机现状，不是官方 release 二进制的校验值。",
+      "note": "需人工补链接/版本并解压：从 https://github.com/ggml-org/llama.cpp/releases 下载 Windows 构建，解压到 <workspace>/tools/llama-midasheng/（源码默认找 build-vulkan/bin/llama-cli.exe），或设置 SENSE_LLAMA_CLI 指向任意 llama-cli.exe。不随包、不自动下载、不影响 verify-only 返回码。"
+    },
+    {
+      "id": "llama-cli-cpu",
+      "role": "VLM 深看推理二进制（llama.cpp CPU 构建，备选；需 SENSE_LLAMA_CLI 指定）",
+      "package": "public",
+      "kind": "runtime",
+      "manual": true,
+      "build": "cpu",
+      "binary": "llama-cli.exe",
+      "default_path": "tools/llama-midasheng/build-cpu/bin/llama-cli.exe",
+      "path_relative_to": "workspace",
+      "size_bytes": 16341985,
+      "sha256": "c53aabae995255750f5fb93fe002c09aa33cd0d986f03d2fb3de5f39a4398d01",
+      "urls": [
+        "https://github.com/ggml-org/llama.cpp/releases"
+      ],
+      "source_verified": false,
+      "license": "MIT",
+      "license_note": "同 llama-cli-vulkan：llama.cpp MIT；本机 build-cpu 二进制为本地构建产物，size_bytes/sha256 仅记录本机现状。",
+      "note": "需人工补链接/版本。源码默认只找 build-vulkan；用 CPU 构建时把 SENSE_LLAMA_CLI 指向 llama-cli.exe（例如 <workspace>/tools/llama-midasheng/build-cpu/bin/llama-cli.exe）。不随包、不自动下载。"
+    }
+  ]
+}

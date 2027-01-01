@@ -1,0 +1,49 @@
+{
+  "name": "dsh-our-sense",
+  "version": "0.3.0",
+  "type": "module",
+  "description": "观听·见微（dsh-our-sense，第三代，0.3.0）：本地耳朵 + 眼睛 + 因果判断一体——侧耳（转写/声学简表/说话人聚类/声音事件/实时听/链接抓取）与观听·见微（视觉时间轴/通用物体轨迹/显微探针/离线判断卡/本地 VLM 深看）合为一个插件；一个本地 sidecar（127.0.0.1:18770），24 个 Host 工具（sense_* 13 + ear_* 11）。第一代轻量版「侧耳」dsh-our-ear 进入维护、不再加功能。/ GuanTing JianWei (dsh-our-sense, 3rd gen): local ear + eye + causal judgment in one public plugin, backed by one local sidecar (127.0.0.1:18770). 边界：不可用于情绪及人脸识别，不可用于非法用途。/ Not for emotion or face recognition, and not for any illegal use.",
+  "license": "MIT",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "models.manifest.json",
+    "scripts/*.py",
+    "sidecar/*.py",
+    "sidecar/ear/*.py",
+    "p0/objects/objects_proto.py",
+    "p0/objects/simple_tracker.py",
+    "p0/vision/vision_proto.py",
+    "requirements.txt",
+    "requirements-optional.txt"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=20",
+    "dsh": "^0.4.0-rc.1"
+  }
+}

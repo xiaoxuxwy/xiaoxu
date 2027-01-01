@@ -1,0 +1,15 @@
+# 观听·见微 · 可选私有扩展（dsh-our-sense-private）· Python 依赖
+# 与公开包 dsh-our-sense 一起安装；公开包的 sidecar/ear（ear_core / ear_m1）与
+# p0/objects（objects_proto / simple_tracker）由公开包提供，不在这里重复安装。
+# 本地模型权重不入 npm 包，用 OUR_SENSE_MODELS_DIR 指向模型根（见 README）。
+
+# --- 人脸档案室（face_lib）与人脸可见线索（face_cue）---
+numpy
+opencv-python
+onnxruntime
+
+# --- 实时观听（live / camera）---
+# 声音侧懒加载 ear_core/ear_m1 时需要 sherpa-onnx（SenseVoice 转写 / 声音事件）。
+sherpa-onnx
+# 默认麦克风采集（实时听 / 摄像头录像音轨）；缺失时退化：无音轨视频 + warning，不中断采集。
+soundcard

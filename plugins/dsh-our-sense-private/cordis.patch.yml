@@ -1,0 +1,9 @@
+# dsh-our-sense-private bundle patch（自用私有增强，不进公开包）.
+# 只挂一行：6 个 Host 工具（face_library_add / face_library_list / face_library_name /
+# face_library_delete / face_library_match / facial_cues）与同源代理路由
+# /api/our-sense-private/*（人脸库 / 摄像头，均白名单）都在 lib/index.js 的 apply() 里注册；
+# Client 面板（「观听·见微 · 私有」，两页签）由 package.json 的 dsh.client 发现（./client）。
+# 工具名/文件/私有紫标都不进公开包 tools/our-sense/。
+- insert:
+    - id: our-sense-private
+      name: 'dsh-our-sense-private'

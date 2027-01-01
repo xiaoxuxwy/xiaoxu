@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Our Sense · Private Add-on",
+    "description": "Our Sense private add-on (dsh-our-sense-private; never shipped in the public package): its own sidebar entry 'Our Sense · Private' with a lock badge and two tabs — Face Archive (library status / enroll / match / rename / delete / anonymous clustering / visible-appearance cues) and Live Watch (off by default; only this panel's button can open the camera; 15s heartbeat, auto-close after 45s without renewal, one-click panic stop). Six agent tools (face_library_add / face_library_list / face_library_name / face_library_delete / face_library_match / facial_cues) run locally only, and no agent tool can open the camera. Data never leaves this machine. Facial cues are visible-appearance cues (model_inference) and do not judge real emotions. For private use only; not for any illegal purpose."
+  }
+}

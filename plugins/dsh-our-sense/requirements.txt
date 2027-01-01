@@ -1,0 +1,15 @@
+# 观听·见微（dsh-our-sense 0.2.0）· Python 运行依赖（必需）
+# 安装：<python> -m pip install -r requirements.txt
+# 可选组件见 requirements-optional.txt。
+# 说明：Windows 上可把 onnxruntime 换成 onnxruntime-directml 以启用 DirectML 加速
+#      （二者提供同一个 onnxruntime 模块，装一个即可；代码探测 DmlExecutionProvider，
+#       不存在时自动回退 CPU）。
+
+numpy
+opencv-python
+onnxruntime
+sherpa-onnx
+rapidocr-onnxruntime
+Pillow
+scenedetect
+psutil

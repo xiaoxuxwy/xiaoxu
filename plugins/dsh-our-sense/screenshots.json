@@ -1,0 +1,11 @@
+{
+  "screenshots": [
+    "docs/screenshots/01-analysis-dashboard-highlights.png",
+    "docs/screenshots/02-cross-library-search.png",
+    "docs/screenshots/03-reasoning-card-vlm-review.png",
+    "docs/screenshots/03b-claims-expanded.png",
+    "docs/screenshots/04-accessibility-captions-40px.png",
+    "docs/screenshots/05-live-dual-pane.png",
+    "docs/screenshots/06-micro-probe-motion.png"
+  ]
+}

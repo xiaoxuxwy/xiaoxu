@@ -1,0 +1,9 @@
+# 观听·见微（dsh-our-sense 0.2.0）· 可选 Python 组件
+# 离线分析（转写/视觉/判断卡/显微探针）不需要下面这些。
+
+soundcard
+# 实时听（麦克风/系统回环）。缺了只影响实时听，离线分析不受影响。
+
+yt-dlp
+# 链接抓取（ear_fetch）：用 python -m yt_dlp；也可把 yt-dlp.exe 放到
+# <EAR_HOME>/bin 或 <工作区>/tools/our-ear/bin、tools/bin。缺了仍可直连媒体 URL。

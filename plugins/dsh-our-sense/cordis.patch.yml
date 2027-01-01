@@ -1,0 +1,6 @@
+# dsh-our-sense bundle patch（公开版 0.2.0 第二代：22 个 Host 工具（sense_* 11 + ear_* 11）+ Web 面板）.
+# Host 工具与同源代理路由（/api/our-sense/* 与 /api/our-ear/* → 127.0.0.1:18770，公开端点白名单）
+# 都在 lib/index.js 的 apply() 里注册；Client 面板由 package.json 的 dsh.client 发现（./client）。
+- insert:
+    - id: our-sense
+      name: 'dsh-our-sense'

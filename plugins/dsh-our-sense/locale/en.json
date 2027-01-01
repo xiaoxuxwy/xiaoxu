@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "GuanTing · JianWei",
+    "description": "GuanTing JianWei (dsh-our-sense 0.2.0, 2nd gen): the ear capabilities (transcription, acoustics, speaker clustering, sound events, live listening, link fetch, background monitoring) and the eye/judgment capabilities (visual timeline, object tracks, micro-probe, offline judgment cards, on-demand local VLM deep look) merged into one plugin, backed by one local sidecar (127.0.0.1:18770) with 19 agent tools (8 sense_* + 11 ear_*). Not for emotion or face recognition, and not for any illegal use."
+  }
+}

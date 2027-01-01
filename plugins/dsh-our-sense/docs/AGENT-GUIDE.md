@@ -2,10 +2,10 @@
 
 > 文档日期：2027-01-02
 >
-> 公开包：`dsh-our-sense` **0.3.0**（MIT，24 个 Host 工具 = `sense_*` 13 + `ear_*` 11）· 私有扩展（可选）：`dsh-our-sense-private` **0.1.0**（MIT，6 个工具，本版未改）
+> 公开包：`dsh-our-sense` **0.3.1**（MIT，24 个 Host 工具 = `sense_*` 13 + `ear_*` 11）· 私有扩展（可选）：`dsh-our-sense-private` **0.1.0**（MIT，6 个工具，本版未改）
 > DSH 要求：`engines.node >= 20`，`engines.dsh ^0.4.0-rc.1`
-> 状态：**尚未发布**。第 4 节分「发布后（官方入口）」与「现在（本地目录）」两条路写。
-> 本文对应 **0.3.0 终版 r6** 拟发布包（npm pack 口径：公开 47 文件 / 私有 29 文件，0 个 pyc；整包 sha256 `7762e364a860c0c5db23ff286bd12e973dd418736e6f185d1f7b1ae03dab7d78`）。以包内 `README-先读我.md` 与 `README.md` 为准；`0.2.0` 时代的阻塞项（`files` 缺 `p0/`、`requirements.txt` 缺失、模型无来源、私有 `UNLICENSED`、文案 19 vs 22 工具、`vision_proto` 硬编码 ffmpeg）均已修掉，**不再适用**。
+> 状态：**已发布（2027-01-02）**：npm `dsh-our-sense@0.3.1` + GitHub Release v0.3.1。第 4 节分「发布后（官方入口）」与「本地目录」两条路写。
+> 本文对应 **0.3.1 终版 r7** 包（npm pack 口径：公开 47 文件 / 私有 29 文件，0 个 pyc；整包 81 文件 / 1,352,018 B / sha256 `12618bf170610f33c6c99a81417687540b3942e25bba3152508ef17e097878b7`；公开 tgz sha256 `91b7d8782622ca13e49e41bb3a22ff8c759f22a9134dc2d9595e69d2854dd376`）。以包内 `README-先读我.md` 与 `README.md` 为准；`0.2.0` 时代的阻塞项（`files` 缺 `p0/`、`requirements.txt` 缺失、模型无来源、私有 `UNLICENSED`、文案 19 vs 22 工具、`vision_proto` 硬编码 ffmpeg）均已修掉，**不再适用**。
 
 ---
 
@@ -14,7 +14,7 @@
 - 安装插件会改 profile（影响该 profile 的所有会话）。这需要用户授权，并在 `danger-full-access` 权限或逐次审批下执行；没有权限就停下来让用户决定，**不要手改** profile 的 `package.json` / `cordis.patch.yml`。
 - 走官方入口：agent 用 `plugin_manager` 工具的 `install_bundle`；人用 Web 侧栏 **Plugins** → **Add plugin**（本地目录）或 **Discover**（已配置的市场索引）。
 - 本机已有一个正在跑的实例时，**先探测端口、确认归属，不要杀进程、不要重启服务**。
-- 0.3.0 公开包已把侧耳内嵌进同一个 sidecar（18770），**不要另外安装第一代 `dsh-our-ear`（18760）**；第一代已进入维护，不再加功能。
+- 0.3.1 公开包（0.3.0 起）已把侧耳内嵌进同一个 sidecar（18770），**不要另外安装第一代 `dsh-our-ear`（18760）**；第一代已进入维护，不再加功能。
 - 文档里的 `<Python>`、`<仓库根>`、`<包根>`、`<私有包根>`、`<data>`、`<模型根>`、`<DSH 数据目录>` 都是占位符，按目标机实际路径替换。
 - 本文只描述公开能力与可选私有扩展的安装；不代替用户许可、不代替隐私授权。
 
@@ -24,7 +24,7 @@
 
 | 组件 | 包名 · 版本 | 提供的界面 | 监听 |
 |---|---|---|---|
-| 公开插件 | `dsh-our-sense` 0.3.0 | 4 个页签：观听分析台 · 见微推理台 · 侧耳 · 流水线与设置 | 本地 sidecar `127.0.0.1:18770` |
+| 公开插件 | `dsh-our-sense` 0.3.1 | 4 个页签：观听分析台 · 见微推理台 · 侧耳 · 流水线与设置 | 本地 sidecar `127.0.0.1:18770` |
 | 私有扩展（可选） | `dsh-our-sense-private` 0.1.0 | 追加 2 个页签：人脸档案室 · 实时观听窗（合计 6 个） | 摄像头服务 `127.0.0.1:18780` |
 
 **工具数（以 `lib/index.js` 注册为准）**
@@ -106,15 +106,15 @@ Get-PSDrive C,D -ErrorAction SilentlyContinue | Select-Object Name,@{n='FreeGB';
 plugin_manager:
   action: install_bundle
   target: <以下其一>
-    - 本地目录绝对路径（解压后的 dsh-our-sense-0.3.0 目录）
-    - npm 注册表包名（写法为「包名@版本」）：公开包 dsh-our-sense，版本 0.3.0（注册表安装按 saveExact 精确版本保存）
+    - 本地目录绝对路径（解压后的 dsh-our-sense-0.3.1 目录）
+    - npm 注册表包名（写法为「包名@版本」）：公开包 dsh-our-sense，版本 0.3.1（注册表安装按 saveExact 精确版本保存）
     - tarball 路径 / URL
     - git 地址（git 保存为完整 40 位 commit 才可更新）
 ```
 
 - 私有扩展同理，`target` 换成本地目录 / `dsh-our-sense-private` 0.1.0 / 对应 tarball 或 git 地址。
 - `install_bundle` 会自己完成依赖写入与 bundle 选择；**不要手写 profile**。
-- **本包尚未发布**，注册表/市场路径到真正上架后才能用；market（Discover）还需要索引收录。
+- 0.3.1 已发布到 npm / GitHub；market（Discover）是否收录以市场 PR 合并为准（未合并前别在 Discover 里找）。
 - 必须读返回的 `application`：
   - `applied`：已生效；
   - `restart-required`：需要重启 DSH（无 HMR 的 profile 会这样返回）；
@@ -130,13 +130,13 @@ plugin_manager:
 
 `plugin_manager` `action: remove_bundle`（或 Web Plugins 页的 Remove）。CLI 也有 `dsh plugin --profile <name> remove <package>`；其它 `dsh plugin` 子命令名以本机 `dsh plugin --help` 为准。
 
-### 4.2 现在（未发布）：本地目录方式
+### 4.2 本地目录方式（离线也可用）
 
-1. 解压终版 zip，会得到两个目录：公开包 `dsh-our-sense-0.3.0/` 与私有扩展 `dsh-our-sense-private-0.1.0/`（另有 `README-先读我.md` 与两份真实 `npm pack` 的 `.tgz`）。
+1. 解压终版 zip，会得到两个目录：公开包 `dsh-our-sense-0.3.1/` 与私有扩展 `dsh-our-sense-private-0.1.0/`（另有 `README-先读我.md` 与两份真实 `npm pack` 的 `.tgz`）。
 2. 把公开包目录的绝对路径交给官方入口（`install_bundle` 的 `target`；Web 用 **Add plugin** 选目录）。私有扩展若要装，同样交给官方入口。
 3. 新装的 bundle 在支持 HMR 的 profile 上会自动激活；返回 `restart-required` 时必须重启 DSH。**私有扩展的页签若没出现：先刷新页面，仍不出现再重启 DSH。**
 4. 两个包是独立 bundle，没有跨包依赖；**只装公开包也能用**，不装私有扩展不影响公开功能。
-5. **0.3.0 是整包升级**：不要只替换 `sidecar/sense_server.py`。必须一起到位的有 0.3.0 新增的 `sidecar/library_index.py`、`sidecar/judge_review.py`、`sidecar/highlights.py`、`sidecar/live_minutes.py`、新版 `client.js`、`lib/index.js` 与 `lib/ear-tools.js`。旧 0.2.0 目录覆盖升级时，先删掉旧目录的 sidecar 残留 pyc 或整目录替换为 0.3.0 的目录再交给入口。
+5. **0.3.1 是整包升级**：不要只替换 `sidecar/sense_server.py`。0.3.1 相对 0.3.0 改了 `sidecar/judge_review.py`、`sidecar/vlm_client.py`、`sidecar/micro_probe.py`、`sidecar/sense_server.py`、`lib/index.js`、`client.js`、`cordis.patch.yml`、`package.json`、`README.md`；务必整目录替换为 0.3.1，并先删旧目录的 `__pycache__` 残留。0.3.1 没有新增模型。
 
 ---
 
@@ -221,7 +221,7 @@ plugin_manager:
 
 - 模型目录放好后，可读 `GET /models` 的 `missing` 列表核对 VLM 三项；真实模型状态以 `/models` 返回为准。
 - 非本插件模型，不要装：`<仓库根>/models/rerank`、`<仓库根>/models/bge-small-zh-v1.5`；`<仓库根>/tools/mandob` 是另一模块，本插件源码未引用。
-- 0.3.0 没有新增模型；VLM 复核复用同一套 Qwen3-VL 与 llama-cli。
+- 0.3.1 没有新增模型；VLM 复核复用同一套 Qwen3-VL 与 llama-cli。
 
 ---
 
@@ -279,11 +279,11 @@ try { (Invoke-WebRequest 'http://127.0.0.1:18770/health' -UseBasicParsing).Statu
 | 检查 | 预期 |
 |---|---|
 | `GET /health` 无 token | `401`（空体） |
-| `GET /health` 带 `X-Sense-Token` | `{"ok": true, "name": "dsh-our-sense", "version": "0.3.0"}` |
+| `GET /health` 带 `X-Sense-Token` | `{"ok": true, "name": "dsh-our-sense", "version": "0.3.1"}` |
 | `GET /api/sense/system` | `200`；`{"ok":true,"ts":…,"cpu":{…},"memory":{…},"gpu":{…},"disk":{…}…}`；首次触发可能 `warming:true`（后台预热 1 秒后重试） |
 | `GET /models`（注意是 `/models`，不是 `/api/sense/models`） | `{"ok":true,"models":[…vlm…],"ear":{"ok":true,…},"heavy_lock":{…},"vlm_runtime":{"model_available":…,"min_available_gib":6.0,"available_gib":…,"memory_ok":…,"inference_running":…,"timeout_s":180,"max_frames":4,"max_tokens":384,"can_run":…,"blocked_by":[…]}}` |
 
-**0.3.0 新端点速查**（全部在 18770，鉴权同其他端点）
+**0.3.0 / 0.3.1 新端点速查**（sidecar 路由都在 18770，鉴权同其他端点）
 
 | 能力 | 端点 |
 |---|---|
@@ -292,6 +292,7 @@ try { (Invoke-WebRequest 'http://127.0.0.1:18770/health' -UseBasicParsing).Statu
 | 高光与剪辑点 | `POST /api/sense/highlights`、`GET /api/sense/media/<id>/highlights/export?format=edl\|srt\|md` |
 | 实时字幕 / 纪要 | `GET /api/sense/live?since_seq=N`、`GET /api/sense/live/stream`（SSE，可 `?token=`）、`GET /api/sense/live/minutes`、`POST /api/sense/live/export`（srt/vtt/md）、`POST /api/sense/live/stop`（停机自动落盘 `subtitles.srt` / `subtitles.vtt` / `minutes.md`） |
 | 抽取式纪要（落盘素材） | `POST /api/sense/notes` |
+| 工具总开关（Host 本地，不经 sidecar） | `GET /api/our-sense/api/tools-switch` 读状态；`POST` 同源带 `{"enabled": true\|false}` 切换（写 `<data>/tools-switch.json`，关 = 24 个工具从注册表摘除） |
 | 原有常用 | `GET /api/sense/media`、`GET /api/sense/timeline/<id>`、`POST /api/sense/analyze`、`POST /api/sense/window`、`POST /api/sense/relations`、`POST /api/sense/judge`、`POST /api/sense/deep_look`、`POST /api/sense/micro_probe`、`GET /api/sense/outline/<id>`、`GET /api/sense/search/<id>`、`GET /api/sense/objects/<id>`、`GET /api/sense/config` 等 |
 
 **插件侧验证**
@@ -308,6 +309,7 @@ node --check <包根>\client.js
 ```
 
 - 面板：刷新 Web 后，侧栏「观听·见微」入口有公开 4 个页签：**观听分析台 · 见微推理台 · 侧耳 · 流水线与设置**；装了私有扩展再追加 **人脸档案室 · 实时观听窗**（合计 6 个）。
+- 0.3.1 界面自检点：顶栏「全停」「界面冻结」旁有「工具：开 / 关」胶囊（`data-tools-switch`）；点一下变「工具：关」，下一轮模型步起工具表里 `sense_*`/`ear_*` 消失，面板与 sidecar 照常；再点一下回来。
 - 0.3.0 界面自检点（无真人合成素材上即可看）：分析台时间轴右上 4 个入口（「分析工具区」默认收起，展开后 4 页签：候选高光 / 抽取式纪要 / 画面简述稿 / 显微探针）；生成候选高光后出现 6px 琥珀细轨；推理台左右 600px 等高、判断卡顶部 VLM 复核条（本机内存不足时按钮置灰并提示「本机可用 X.XX GiB / 需 ≥ 6.0 GiB」）、claims 默认前 4 条 +「展开全部（N 条）」；`Alt+A` 开关无障碍字幕（四档字号 24/32/40/48）；实时模式跑起来后出现双栏「大字滚动字幕流 + 实时分节纪要」（会话结束即收起）。
 
 **私有扩展检查**
@@ -327,12 +329,12 @@ $ct = (Get-Content "<私有包根>\data\camera\.cam-token" -Raw).Trim()
 
 ## 9. 可选的私有扩展（人脸库与摄像头）
 
-> 公开包不含任何私有代码；不装它，公开功能完整可用。0.3.0 没有改动私有扩展，仍是 0.1.0。
+> 公开包不含任何私有代码；不装它，公开功能完整可用。0.3.1 没有改动私有扩展，仍是 0.1.0。
 
 ### 9.1 定位与现状
 
 - 版本 0.1.0；`package.json` 为 **MIT**（不再 `private:true` / `UNLICENSED`）；自述「本地运行、不自动外发；本扩展的数据不进公开包（dsh-our-sense）」。`files` 已含 `camera/*.py`、`live/*.py`、`face_lib`、`face_cue`、`requirements.txt`、`models.manifest.json`、`LICENSE`、`our_sense_private_paths.py`，npm pack 口径 29 文件。
-- 是否随 0.3.0 公开上架尚未决定；口径固定为**可选扩展、默认关闭、需用户本人授权、仅本机**，不得暗示默认开启或默认具备人脸/表情能力。
+- 已作为可选包公开（npm `dsh-our-sense-private@0.1.0`）；口径固定为**可选扩展、默认关闭、需用户本人授权、仅本机**，不得暗示默认开启或默认具备人脸/表情能力。
 - 它包含：`face_lib`（YuNet 检测 + SFace embedding + gallery）、`face_cue`（FER+ 面部可见外观线索，不判断真实情绪）、`camera/camera_server.py`（实时观听窗后端）、`live/`（实时引擎：人脸/物体/线索）。
 
 ### 9.2 依赖与模型
@@ -374,7 +376,7 @@ $ct = (Get-Content "<私有包根>\data\camera\.cam-token" -Raw).Trim()
 | `ERR_NO_VIDEO_TRACK` | `sense_analyze` 只收有视频轨的文件 | 纯音频用 `ear_analyze` |
 | `ERR_ANALYZE_ENGINE_UNAVAILABLE` | 视觉引擎加载失败 | 确认包内 `p0\vision\vision_proto.py` 存在（0.3.0 打包已含）、`numpy/cv2/scenedetect/rapidocr_onnxruntime` 可导入、ffmpeg 路径可解析 |
 | 视觉分析慢/超时 | 大文件 | 调 `SENSE_ANALYZE_TIMEOUT_MS`（默认 120000）或用 `async:true` 异步 analyze |
-| `sense_micro_probe` 报 `ERR_AUDIO_DECODE` | 素材**没有音轨**（已知限制，0.3.0 未修，留 0.3.1） | 换带音轨的素材，或先给素材加一条静音音轨再分析 |
+| `sense_micro_probe` 报 `ERR_AUDIO_DECODE` | 0.3.1 起 `track_project` 无音轨会降级（视觉照常、audio/align 标不可用）；只有纯音频 `audio_envelope` 模式或 ffmpeg 缺失/解码错误仍报此错 | `track_project` 直接跑；纯音频模式换带音轨素材或加静音轨 |
 | 显微探针 `ERR_WINDOW_TOO_LONG` / `ERR_BAD_RANGE` / `ERR_NEED_TWO_SEEDS` | 窗口 >15s / 空窗负窗 / 静态画面自动角点退化 | 窗口 ≤15 秒；显式给两个 `seed_points`；静态素材只作几何演示、别当运动证据 |
 | 跨库检索缺素材 | 该素材未分析、坏时间轴被跳过 | 看返回的 `skipped_media`；确认 `<data>/media/<id>/` 有完整时间轴；旧素材首次查会惰性补 L1 |
 | 高光没结果 | 素材过短或信号全平 | 换有声音变化/镜头切分的素材；`score` 是相对本片基线的启发式分，不是质量结论 |
@@ -405,6 +407,14 @@ $ct = (Get-Content "<私有包根>\data\camera\.cam-token" -Raw).Trim()
 
 ## 12. 版本变更、已验证与未验证项
 
+### 12.0 0.3.0 → 0.3.1 变更摘要（2027-01-02）
+
+- **工具总开关**：面板顶栏「工具：开 / 关」胶囊（在「全停」「界面冻结」旁）；关 = 逐个调 `ctx.tools.register` 返回的 disposer，把 24 个工具从 DSH 工具表摘除（下一轮模型步起不可见），面板与 sidecar 照常；状态落 `<data>/tools-switch.json`（缺省开、原子写、容忍 BOM）；Host 本地路由 `GET/POST /api/our-sense/api/tools-switch`（同源校验，不经 sidecar）。
+- **VLM 复核判断卡修复**：prompt 带 claim 模态标签（`[audio]` / `[visual]`）+ 纯音频主张一律 `visual_insufficient` 的规则；确定性守卫强制非视觉主张不足 + 固定依据；多条卡缺失逐条行按不足兜底（不再复制整体结论 / answer）；清洗 answer 回显残片；`frame_t` 校正到实际输入帧最近帧（音频条 null）；`degraded` 透传；逐条输出预算 `max_out`（`min(1536, max(384, 160+90*n))`）+ `ctx` 按预算放大；整体 `verdict` 由逐条汇总（不足 > 冲突 > 一致）。
+- **`micro_probe` 无音轨降级**：无音轨素材 `track_project` 不再整体报 `ERR_AUDIO_DECODE`——视觉 track/projection 照常，`audio` 标 `ok:false / available:false / error / reason`，`align` 不可用；纯音频模式仍报错。
+- **文档口径**：紧档 6.64 GiB 已实机验证、6.0–6.2 GiB 极限边缘未测；工具描述「面板尚未接入」「≥7 GiB」已更正；cordis 注释更新。
+- **未变**：模型、依赖清单、私有扩展 0.1.0。
+
 ### 12.1 0.2.0 → 0.3.0 变更摘要
 
 - **工具 22 → 24**：新增 `sense_highlights`（高光与剪辑点）与 `sense_live_notes`（抽取式实时/落盘纪要）；`sense_search` 扩出跨素材库检索（`scope:"all"` / `id:"*"` / `ids` / `per_media_limit` / `max_chars`）；`sense_judge` 扩出显式 VLM 复核（`judgment_id` / `review_with_vlm` / `max_frames`）。
@@ -414,7 +424,17 @@ $ct = (Get-Content "<私有包根>\data\camera\.cam-token" -Raw).Trim()
 - **r6 修复（相对 r5）**：推理台 600px 限高下 `.sense-claims-scroll` 被 flex 压成仅标题行、卡片底注与 claims 重叠——`.sense-claims-scroll` 改 `flex:0 0 auto`，`.sense-reason-grid > .sense-card > .sense-stack` 加 `flex:0 0 auto`；`test_client_logic.mjs` 增两条防回归断言。只改 `client.js` 两处 CSS 与测试，Python 未改。
 - **未变**：模型、依赖清单、私有扩展 0.1.0 的代码与 6 个工具。
 
-### 12.2 已验证（2027-01-02，0.3.0 r6）
+### 12.2 已验证（2027-01-02，0.3.1 r7）
+
+- 打包完整性：公开 47 文件 / 私有 29 文件（`npm pack` 口径，compileall 前后一致，0 个 pyc）；整包 81 文件、`1,352,018` B、`zipfile.testzip() == None`、sha256 `12618bf170610f33c6c99a81417687540b3942e25bba3152508ef17e097878b7`；公开 tgz sha256 `91b7d8782622ca13e49e41bb3a22ff8c759f22a9134dc2d9595e69d2854dd376`（私有 tgz 与 0.3.0 相同）。
+- 测试：Python 全量全过（test_judge_review 50 / test_sense 124 / test_micro_probe 24 / 其余同 0.3.0 r6 计 424 基数）；Node 5 个测试全过（test_plugin 24 工具 / test_tools_switch / test_client_logic / test_client_proxy 85 / test_bootfix）；JS `node --check` 过。
+- 工具总开关真机：用户 02:32 亲手点面板「工具：关」→ `tools-switch.json` 被 Host 写入 `{"enabled": false, "updated_at": …}` → `Tool.listTools` 里 `sense_*/ear_*` 24→0，sidecar `/health` 仍正常；写回 true + 重载 → 24 个工具回来。
+- 真机 VLM 复核：03:37 旧版 tight 档（28.57s，暴露音频主张被判一致、截断兜底残片等问题）→ 修复后 03:46 normal 档（16.25s，`verdict: visual_insufficient`，7 条音频 `visual_insufficient` + 1 条视觉 `visual_consistent` + frame_t 5.333，answer 无回显/(truncated)，原卡字段未动，heavy_lock free，无 llama-cli 残留）。
+- 真机 `micro_probe` 无音轨（临时数据根端到端）：`http=200 ok=True`，视觉 180 有效帧 / 90 点，`audio ok=False available=False error=ERR_AUDIO_DECODE`，`align lag_ms=None reliable=False`，`projection.png` 可取；有音轨正常路径不回归。
+
+### 12.2b 已验证（2027-01-02，0.3.0 r6，历史）
+
+
 
 - 打包完整性：公开 47 文件 / 私有 29 文件（`npm pack` 口径，compileall 前后一致，0 个 pyc）；整包 81 条目、`1,342,144` B、`zipfile.testzip() == None`、sha256 与清单一致；包内无个人路径、无禁用夹具。
 - 测试：Python 11 个测试文件 **424 项**全过（test_sense 124 / ear_merged 5 / live 32 / live_seq 4 / live_minutes 32 / library 35 / highlights 31 / judge_review 45 / schema_gate 68 / judge_runtime 26 / live_notes 22）；Node 4 个测试全过（test_plugin 24 工具、test_client_proxy 85、test_bootfix、test_client_logic 含 0.3.0 与 r6 断言）；5 个 JS 文件 `node --check` 过。
@@ -423,12 +443,12 @@ $ct = (Get-Content "<私有包根>\data\camera\.cam-token" -Raw).Trim()
 
 ### 12.3 未验证 / 已知限制
 
-1. **干净机器 / 新 profile 安装未复测**；0.2.0 → 0.3.0 的覆盖升级未单独走查；发布后的 npm / tarball / git / 市场路径未在真实注册表验证（**尚未发布**）。
+1. **干净机器 / 新 profile 安装未复测**；0.2.0 → 0.3.0 / 0.3.0 → 0.3.1 的覆盖升级未单独走查；0.3.0 的 npm / tarball / git 已回抓验证，0.3.1 发布后同流程回抓（详见交接）。
 2. **平台**：仅 Windows 实测；Linux/macOS 未验证。
-3. **真机 VLM 复核成功态未跑**：真机可用内存 2.6–3.9 GiB < 6.0 GiB，只验到界面置灰与后端内存门拦截；复核/深看的成功路径在单测里覆盖。**6 GiB 紧档推理实测未做**（峰值 RSS 4.2–4.5 GiB）。复核 `max_frames` 只约束重点帧提示与 `frames_used`，未改 `vlm_client` 的 normal 档最多 4 帧；tight 档 1 帧。
+3. **VLM 复核真机成功态已跑**（0.3.1 修复后 03:46，normal 档；03:37 旧版 tight 档也拿到 ok 但输出质量问题已修）。**紧档 6.64 GiB 实测已做**（2026-12-31 23:02，deep_look）；6.0–6.2 GiB 极限边缘未测。复核 `max_frames` 只约束重点帧提示与 `frames_used`；tight 档 1 帧；0.3.1 起复核逐条输出按预算放大 ctx。
 4. **无障碍未走查**：读屏软件（Windows Storyteller）与纯键盘全流程未验证；48px 超大字幕在 `max-height:48%; overflow-y:auto` 的字幕条里会被裁成约两行、需要滚动（这是防撑爆布局的滚动容器，按稳定优先保持现状）。
 5. **实时**：前端未接 SSE（后端有 SSE；前端用 `since_seq` 增量 + 全量回退）；实时双栏行内声音事件徽章仍沿用旧取数；真实麦克风 / 摄像头 live 端到端未跑（只跑 file 源）；双栏只在 `mode==='realtime' && liveActive` 时渲染，会话结束即收起。
-6. **`sense_micro_probe` 无音轨素材报 `ERR_AUDIO_DECODE`**：留到 0.3.1；给素材加静音音轨可绕；静态画面自动种子投影退化为单点，仅作几何演示、不作运动证据。
+6. **`sense_micro_probe` 无音轨素材**：0.3.1 起 `track_project` 降级——视觉照常、`audio/align` 标不可用；纯音频 `audio_envelope` 模式仍报 `ERR_AUDIO_DECODE`。静态画面自动种子投影退化为单点，仅作几何演示、不作运动证据。
 7. **导出**：EDL 对非整数 fps 按标称帧率取整（NON-DROP）；高光分数是启发式相对分，需人工复核。
 8. **llama-cli 官方 release 哈希未核**：清单 `runtimes` 的 `source_verified:false`，本机哈希只记录本地构建产物。
 9. **私有扩展**：代码与 0.1.0 相同、本版未改；是否随包公开上架未定，口径为可选、默认关闭、需本人授权、仅本机；面部线索是 `model_inference` 外观标签，不判断真实情绪。

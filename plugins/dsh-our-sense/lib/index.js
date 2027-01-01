@@ -71,6 +71,61 @@ export function readAuthToken() {
 }
 
 // ---------------------------------------------------------------------------
+// 工具总开关（0.3.1+）：真的从工具注册表摘除 / 恢复 24 个工具
+// 状态文件：<data>/tools-switch.json；文件缺失或损坏时按「开」处理（沿用旧行为）。
+// ---------------------------------------------------------------------------
+
+export function toolsSwitchFile() {
+  return path.join(dataRoot(), 'tools-switch.json')
+}
+
+export function readToolsSwitch() {
+  try {
+    // 容忍 Windows 记事本/PowerShell 写入的 UTF-8 BOM；坏文件仍按「开」处理
+    const obj = JSON.parse(fs.readFileSync(toolsSwitchFile(), 'utf8').replace(/^\uFEFF/, ''))
+    return !(obj && obj.enabled === false)
+  } catch {
+    return true
+  }
+}
+
+/** 原子写开关状态；失败抛错（调用方负责不改变内存状态）。 */
+export function writeToolsSwitch(enabled) {
+  const file = toolsSwitchFile()
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tmp = file + '.tmp-' + process.pid + '-' + Date.now()
+  fs.writeFileSync(tmp, JSON.stringify({ enabled: enabled === true, updated_at: new Date().toISOString() }, null, 2) + '\n', 'utf8')
+  fs.renameSync(tmp, file)
+  return enabled === true
+}
+
+const toolSwitchState = {
+  enabled: true,
+  registered: 0,
+  total: 0,
+  apply: null,
+}
+
+export function getToolSwitchState() {
+  return {
+    enabled: toolSwitchState.enabled === true,
+    registered: toolSwitchState.registered,
+    total: toolSwitchState.total,
+    available: typeof toolSwitchState.apply === 'function',
+  }
+}
+
+/** 拨动总开关（对当前已加载的插件实例生效）；返回新状态。 */
+export function setToolsEnabled(enabled) {
+  if (typeof toolSwitchState.apply !== 'function') {
+    const err = new Error('工具总开关控制器未就绪（Host 半未加载）')
+    err.code = 'ERR_TOOLS_SWITCH_UNAVAILABLE'
+    throw err
+  }
+  return toolSwitchState.apply(enabled === true)
+}
+
+// ---------------------------------------------------------------------------
 // sidecar HTTP 客户端
 // ---------------------------------------------------------------------------
 
@@ -905,7 +960,7 @@ function guarded(toolName, fn) {
 export function buildTools() {
   const analyze = {
     name: 'sense_analyze',
-    description: '让「观听·见微」分析一个本地视频文件的公开音画时间轴。P1：sidecar 调视觉轻轨原型（镜头切分 / 关键帧 / OCR / 画质 / 对齐检查 / 通用物体轨迹 objects：CFR 2 fps、VFR 跳过并标 skipped_vfr），写 <data>/media/<media_id>/sense_timeline.json；再尝试把侧耳(dsh-our-ear)音频 timeline 合流进 tracks.audio（speech/vad/acoustics/events/speakers，audio_track="ok"|"missing"+warnings，侧耳离线时不阻塞视觉）。纯音频/无视频轨返回 ERR_NO_VIDEO_TRACK。按需深看（本地小 VLM）用 sense_deep_look；离线关系与判断卡用 sense_relations / sense_judge；面板尚未接入。需要本机 Sense sidecar 已启动（sidecar\\sense_server.py）。',
+    description: '让「观听·见微」分析一个本地视频文件的公开音画时间轴。P1：sidecar 调视觉轻轨原型（镜头切分 / 关键帧 / OCR / 画质 / 对齐检查 / 通用物体轨迹 objects：CFR 2 fps、VFR 跳过并标 skipped_vfr），写 <data>/media/<media_id>/sense_timeline.json；再尝试把侧耳(dsh-our-ear)音频 timeline 合流进 tracks.audio（speech/vad/acoustics/events/speakers，audio_track="ok"|"missing"+warnings，侧耳离线时不阻塞视觉）。纯音频/无视频轨返回 ERR_NO_VIDEO_TRACK。按需深看（本地小 VLM）用 sense_deep_look；离线关系与判断卡用 sense_relations / sense_judge；面板见 DSH「观听·见微」页签（顶栏「工具：开/关」可整体摘除/恢复这些工具）。需要本机 Sense sidecar 已启动（sidecar\\sense_server.py）。',
     parameters: {
       type: 'object',
       properties: {
@@ -1112,7 +1167,7 @@ export function buildTools() {
 
   const deepLook = {
     name: 'sense_deep_look',
-    description: '按需对某个时间窗口做「深看」（可选增强）：sidecar 取 [t0,t1] 内最多 4 张关键帧，写中文提示词到 UTF-8 文件，调本地小 VLM（Qwen3-VL-2B-Instruct Q4_K_M + mmproj，llama-cli 短命子进程，串行）回答「画面里有什么、在做什么」；只描述可见场景/动作/物体，不做身份/情绪结论。输出标 evidence_kind="model_inference"、confidence="low"（可能看错/漏看）；默认深看仍由宿主 read_image 承担。需过内存门（可用 ≥7 GiB）、侧耳不忙、heavy_model.lock 可抢；失败返回明确错误码（ERR_MEMORY_LOW / ERR_VLM_UNAVAILABLE / ERR_HEAVY_LOCK_BUSY / ERR_EAR_BUSY / ERR_NO_KEYFRAMES / ERR_MEDIA_NOT_FOUND 等）。单次可能 8–20s。',
+    description: '按需对某个时间窗口做「深看」（可选增强）：sidecar 取 [t0,t1] 内最多 4 张关键帧，写中文提示词到 UTF-8 文件，调本地小 VLM（Qwen3-VL-2B-Instruct Q4_K_M + mmproj，llama-cli 短命子进程，串行）回答「画面里有什么、在做什么」；只描述可见场景/动作/物体，不做身份/情绪结论。输出标 evidence_kind="model_inference"、confidence="low"（可能看错/漏看）；默认深看仍由宿主 read_image 承担。需过内存门（可用 ≥6.0 GiB；6–7 GiB tight 档单帧降载）、侧耳不忙、heavy_model.lock 可抢；失败返回明确错误码（ERR_MEMORY_LOW / ERR_VLM_UNAVAILABLE / ERR_HEAVY_LOCK_BUSY / ERR_EAR_BUSY / ERR_NO_KEYFRAMES / ERR_MEDIA_NOT_FOUND 等）。单次可能 8–20s。',
     parameters: {
       type: 'object',
       properties: {
@@ -1736,6 +1791,60 @@ function matchProxyRoute(upstream, method) {
   return null
 }
 
+// Host 本地路由：工具总开关（不经 sidecar；面板与 sidecar 都不受影响）
+async function handleToolsSwitch(req, res, method) {
+  if (method !== 'GET' && method !== 'POST') {
+    res.setHeader('allow', 'GET, POST')
+    sendJson(res, 405, { ok: false, code: 'ERR_METHOD', error: '工具总开关只支持 GET / POST' })
+    return
+  }
+  if (!originAllowed(req, method === 'GET')) {
+    sendJson(res, 403, { ok: false, code: 'ERR_ORIGIN', error: 'cross-origin rejected（只接受同源请求）' })
+    return
+  }
+  if (method === 'GET') {
+    sendJson(res, 200, { ok: true, ...getToolSwitchState() })
+    return
+  }
+  let raw = ''
+  try {
+    raw = await readBody(req)
+  } catch (e) {
+    if (e && e.code === 'TOO_LARGE') {
+      sendJson(res, 413, { ok: false, code: 'ERR_TOO_LARGE', error: '请求体太大（上限 1 MiB）' })
+      return
+    }
+    sendJson(res, 400, { ok: false, code: 'ERR_BAD_REQUEST', error: '读取请求体失败' })
+    return
+  }
+  let obj
+  try {
+    obj = raw.trim() ? JSON.parse(raw) : {}
+  } catch {
+    sendJson(res, 400, { ok: false, code: 'ERR_BAD_REQUEST', error: '请求体不是合法 JSON' })
+    return
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj) || typeof obj.enabled !== 'boolean') {
+    sendJson(res, 400, { ok: false, code: 'ERR_BAD_REQUEST', error: '请求体需要 {"enabled": true 或 false}' })
+    return
+  }
+  try {
+    const out = setToolsEnabled(obj.enabled)
+    sendJson(res, 200, {
+      ok: true, ...out,
+      note: out.enabled
+        ? ('已开启：' + out.registered + ' / ' + out.total + ' 个工具已注册，下一轮模型步起可见')
+        : ('已关闭：' + out.total + ' 个工具已全部从注册表摘除（当前注册 ' + out.registered + ' 个），下一轮模型步起不可见；面板与 sidecar 照常'),
+    })
+  } catch (e) {
+    sendJson(res, (e && e.code === 'ERR_TOOLS_SWITCH_UNAVAILABLE') ? 503 : 500, {
+      ok: false,
+      code: (e && e.code) || 'ERR_TOOLS_SWITCH_FAILED',
+      error: '切换工具总开关失败：' + String((e && e.message) || e),
+    })
+  }
+}
+
 async function senseProxyHandler(req, res) {
   try {
     const method = String(req.method || 'GET').toUpperCase()
@@ -1752,6 +1861,10 @@ async function senseProxyHandler(req, res) {
       return
     }
     const upstream = pathname.slice(PROXY_PREFIX.length) || '/'
+    if (upstream === '/api/tools-switch') {
+      await handleToolsSwitch(req, res, method)
+      return
+    }
     const route = matchProxyRoute(upstream, method)
     if (!route) {
       sendJson(res, 404, { ok: false, error: '代理白名单之外的路由', code: 'ERR_NOT_FOUND' })
@@ -2157,9 +2270,54 @@ export function ensureSidecarServer(opts = {}) {
 }
 
 export function apply(ctx) {
-  for (const tool of buildTools()) {
-    ctx.effect(() => ctx.tools.register(tool), `our-sense:tool:${tool.name}`)
+  // ---- 工具总开关：默认开；关 → 逐个调 register() 返回的 disposer，真从工具表消失 ----
+  const disposers = []
+  let tools = []
+  try { tools = buildTools() } catch { tools = [] }
+  let enabled = true
+  try { enabled = readToolsSwitch() } catch { enabled = true }
+  const unmountTools = () => {
+    while (disposers.length) {
+      const d = disposers.pop()
+      try { if (typeof d === 'function') d() } catch { /* ignore */ }
+    }
+    if (toolSwitchState.apply === applySwitch) toolSwitchState.registered = 0
   }
+  const mountTools = () => {
+    if (disposers.length) return
+    for (const tool of tools) {
+      try {
+        const d = ctx.tools.register(tool)
+        disposers.push(d)
+      } catch { /* 单个注册失败不拖垮其余工具 */ }
+    }
+    toolSwitchState.registered = disposers.length
+  }
+  const applySwitch = (next) => {
+    const want = next === true
+    const before = disposers.length
+    writeToolsSwitch(want) // 先持久化；写失败就抛错，内存与注册表保持原样
+    if (want) mountTools(); else unmountTools()
+    enabled = want
+    toolSwitchState.enabled = want
+    toolSwitchState.registered = disposers.length
+    return { enabled: want, registered: disposers.length, total: tools.length, changed: before !== disposers.length }
+  }
+  toolSwitchState.total = tools.length
+  toolSwitchState.enabled = enabled
+  toolSwitchState.registered = 0
+  toolSwitchState.apply = applySwitch
+  ctx.effect(() => () => {
+    unmountTools()
+    if (toolSwitchState.apply === applySwitch) {
+      toolSwitchState.apply = null
+      toolSwitchState.registered = 0
+      toolSwitchState.enabled = readToolsSwitch()
+    }
+  }, 'our-sense:tools-switch')
+  if (enabled) mountTools()
+  toolSwitchState.enabled = enabled
+  toolSwitchState.registered = disposers.length
   let webServer = null
   let viaGet = false
   try {

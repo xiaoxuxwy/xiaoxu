@@ -95,6 +95,44 @@ MAX_CLAIMS_IN_DIGEST = 8
 DEFAULT_MAX_FRAMES = 3
 VERDICTS_3 = ("visual_consistent", "visual_conflict", "visual_insufficient")
 
+# 0.3.1：模态守卫 / 保守兜底的固定可见依据（不含越权词）
+AUDIO_ONLY_BASIS = "该条主张为音频模态（本次复核只输入关键帧、无音频输入），无法视觉核验"
+NO_VERDICT_BASIS = "模型未给出该条逐条复核（输出可能被截断），按证据不足处理"
+
+
+def _claim_modalities(claim):
+    """claim 的 modalities 归一为小写字符串列表；缺失/非列表 -> []。"""
+    if not isinstance(claim, dict):
+        return []
+    mods = claim.get("modalities")
+    if not isinstance(mods, list):
+        return []
+    out = []
+    for m in mods:
+        if isinstance(m, str) and m.strip():
+            out.append(m.strip().lower())
+    return out
+
+
+def _is_audio_only_claim(claim):
+    """显式 modalities 非空且不含 visual -> 纯音频/非视觉主张，VLM 看不到。"""
+    mods = _claim_modalities(claim)
+    return bool(mods) and "visual" not in mods
+
+
+def _sanitize_answer(answer):
+    """去掉模型输出里混入的提示词回显/截断残片行（0.3.1）。"""
+    if not isinstance(answer, str):
+        return answer
+    s = answer.replace("\r\n", "\n").replace("\r", "\n")
+    kept = []
+    for ln in s.split("\n"):
+        t = ln.strip()
+        if "(truncated)" in t or t.startswith("请只基于所给关"):
+            continue
+        kept.append(ln)
+    return "\n".join(kept).strip()
+
 # 旧四态 -> 0.3.0 三态
 _THREE_STATE = {
     "supports": "visual_consistent",
@@ -359,20 +397,23 @@ def _card_summary(card, question, limit=MAX_CARD_TEXT):
     if q:
         lines.append("待复核问题：" + _clip(q, MAX_QUESTION_TEXT))
     if isinstance(card, dict):
-        ans = card.get("answer")
-        if isinstance(ans, str) and ans.strip():
-            lines.append("离线卡结论：" + ans.strip())
         claims = card.get("claims")
         if isinstance(claims, list) and claims:
             items = []
             for k, c in enumerate(claims):
                 t = c.get("claim") if isinstance(c, dict) else (c if isinstance(c, str) else None)
                 txt = t.strip() if isinstance(t, str) and t.strip() else "（无文本）"
-                items.append("%d) %s" % (k + 1, txt))
+                mods = _claim_modalities(c)
+                tag = ("[%s] " % "/".join(mods)) if mods else ""
+                items.append("%d) %s%s" % (k + 1, tag, txt))
                 if len(items) >= MAX_CLAIMS_IN_DIGEST:
                     break
             if items:
                 lines.append("原卡主张（编号从 1 开始）：" + "；".join(items))
+        # 0.3.1：结论只留摘要（充分性靠逐条主张），避免 600 字上限把后几条主张挤掉
+        ans = card.get("answer")
+        if isinstance(ans, str) and ans.strip():
+            lines.append("离线卡结论：" + _clip(ans.strip(), 120))
         unsure = card.get("unsure")
         if isinstance(unsure, list):
             u = [str(x).strip() for x in unsure if isinstance(x, str) and x.strip()]
@@ -397,6 +438,8 @@ def build_review_prompt(card, question="", *, template=None,
         "这是对一张离线规则判断卡的低置信复核，不是重新生成判断卡。",
         "请只基于所给关键帧回答：能确认 / 不能确认 / 证据不足，并用一两句话说明画面里看到了什么。",
         "约束：不做身份结论，不判断人物身份，不判断情绪，不猜测画外信息；看不清或缺帧就回答证据不足。",
+        "模态：你看不到音频、只能看关键帧。原卡主张里标 [audio] 的声音/说话人/转写/VAD 内容无法视觉核验，"
+        "结论一律写 visual_insufficient，依据写「无音频输入，无法视觉核验」；只有标 [visual] 的主张才按画面核对。",
         "复核意见只代表本地 VLM 的模型推断，不是已核准结论，不改写原卡事实。",
     ]
     if tpl:
@@ -573,7 +616,16 @@ def _frames_used(frames):
 
 
 def build_claim_checks(card, answer, frames=None, overall3=None):
-    """由 VLM 回答生成逐条复核 claim_checks；规则见模块 docstring。"""
+    """由 VLM 回答生成逐条复核 claim_checks；规则见模块 docstring。
+
+    0.3.1：
+      - 显式 modalities 非空且不含 visual 的主张（纯音频），视觉复核无法核验，
+        强制 visual_insufficient + 固定依据，不看模型给的结论；
+      - 行解析不到的：单条卡沿用整体结论（整段回答就是针对这一条）；
+        多条卡一律 visual_insufficient + 固定依据，不再把整体结论/整段 answer
+        复制给缺失条目；
+      - frame_t 只给落在实际输入帧上的时间（取最近帧），不保留模型报的幻觉时间。
+    """
     if not isinstance(card, dict):
         return []
     claims = card.get("claims")
@@ -585,19 +637,30 @@ def build_claim_checks(card, answer, frames=None, overall3=None):
     parsed = _parse_answer_checks(answer, n)
     frame_ts = _frame_times(frames)
     fallback_basis = _clip(answer if isinstance(answer, str) else "", 120)
+    single = (n == 1)
     checks = []
     for i, c in enumerate(claims):
+        audio_only = _is_audio_only_claim(c)
         got = parsed.get(i)
-        if got is not None:
+        if audio_only:
+            verdict = "visual_insufficient"
+            basis = AUDIO_ONLY_BASIS
+            ft = None
+        elif got is not None:
             verdict = got["verdict"]
             basis = got["visible_basis"]
             ft = got["frame_t"]
-        else:
+        elif single:
             verdict = overall3
             basis = fallback_basis
             ft = None
-        if ft is None:
-            ft = _nearest_frame_t(frame_ts, _first_claim_time(c))
+        else:
+            verdict = "visual_insufficient"
+            basis = NO_VERDICT_BASIS
+            ft = None
+        if not audio_only:
+            target = ft if ft is not None else _first_claim_time(c)
+            ft = _nearest_frame_t(frame_ts, target)
         checks.append({
             "claim_index": i,
             "verdict": verdict,
@@ -623,8 +686,13 @@ def review_card(mid, card, question, *, data_dir=None, template=None,
                                      focus_times=focus_times, max_frames=max_frames)
     except Exception as e:
         return {"ok": False, "code": "ERR_REVIEW_FAILED", "error": str(e)}
+    # 0.3.1：逐条输出要够长（8 条 × ~60 token）；按 claim 数给输出预算，ctx 由 vlm_client 配平
+    claims_raw = card.get("claims") if isinstance(card, dict) else None
+    n_claims = len(claims_raw) if isinstance(claims_raw, list) else 0
+    max_out = min(1536, max(384, 160 + 90 * n_claims))
     try:
-        res = vlm_client.deep_look(mid, t0, t1, question=prompt, data_dir=data_dir)
+        res = vlm_client.deep_look(mid, t0, t1, question=prompt, data_dir=data_dir,
+                                   max_out=max_out)
     except vlm_client.VlmError as e:
         return {"ok": False, "code": e.code, "error": str(e)}
     except Exception as e:
@@ -639,6 +707,7 @@ def review_card(mid, card, question, *, data_dir=None, template=None,
         answer = res.get("answer")
         if not isinstance(answer, str):
             answer = "" if answer is None else str(answer)
+        answer = _sanitize_answer(answer)
         frames = res.get("frames")
         if frames is None:
             frames = []
@@ -649,6 +718,7 @@ def review_card(mid, card, question, *, data_dir=None, template=None,
             # 0.3.0 复核字段
             "model": res.get("model"),
             "memory_tier": res.get("memory_tier") or tier,
+            "degraded": res.get("degraded"),
             "frames_used": _frames_used(frames),
             "reviewed_at": _now_iso(),
             "evidence_kind": "model_inference",
@@ -669,11 +739,18 @@ def review_card(mid, card, question, *, data_dir=None, template=None,
         filtered = gate.get("review") if isinstance(gate, dict) else None
         if isinstance(filtered, dict):
             review = filtered
-        # 所有 claim 都被降级（如越权断言被拦截/全部证据不足）时，整体不保留确认或冲突
-        if review.get("claim_checks") and all(
-                isinstance(ch, dict) and ch.get("verdict") == "visual_insufficient"
-                for ch in review["claim_checks"]):
-            review["verdict"] = "visual_insufficient"
+        # 0.3.1：整体 verdict 由逐条 claim_checks 汇总（保守顺序：不足 > 冲突 > 一致），
+        # 不再只看回答全文的子串。
+        checks_after = [ch for ch in (review.get("claim_checks") or [])
+                        if isinstance(ch, dict)]
+        if checks_after:
+            vs = [ch.get("verdict") for ch in checks_after]
+            if any(v == "visual_insufficient" for v in vs):
+                review["verdict"] = "visual_insufficient"
+            elif any(v == "visual_conflict" for v in vs):
+                review["verdict"] = "visual_conflict"
+            else:
+                review["verdict"] = "visual_consistent"
         return {"ok": True, "id": mid, "review": review}
     except Exception as e:
         return {"ok": False, "code": "ERR_REVIEW_FAILED", "error": str(e)}

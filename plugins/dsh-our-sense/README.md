@@ -1,4 +1,4 @@
-# 观听·见微（dsh-our-sense 0.3.0）· 第二代整合版（侧耳内嵌 + 视觉取证 + 判断卡 + 面板；侧耳 dsh-our-ear 为第一代轻量版，进入维护）
+# 观听·见微（dsh-our-sense 0.3.1）· 第二代整合版（侧耳内嵌 + 视觉取证 + 判断卡 + 面板；侧耳 dsh-our-ear 为第一代轻量版，进入维护）
 
 给 DSH 装一只公开的「眼」：本地音画时间轴、按窗口取证、候选关系与判断卡。P1 公开插件骨架 + Sense sidecar 已把**视觉轻轨原型**（镜头切分 / 关键帧 / OCR / 画质 / 对齐检查 / 通用物体轨迹 objects）与**侧耳音频合流**（`tracks.audio`：speech / vad / acoustics / events / speakers）接进 `sense_analyze`：本地视频 → `<data>/media/<media_id>/sense_timeline.json` → `sense_window`。P3 把**离线规则运行时** `sidecar/judge_runtime.py`（纯 stdlib + `schema_gate`）接进 sidecar 与插件：`sense_relations` 出事件图 + 候选关系（含 alternatives / gate 状态），`sense_judge` 出离线判断卡（`reviewed_by_agent=false`、`confidence ≤ medium`、过 Schema Gate），均读已有公开时间轴、不联网、不改时间轴。P4 接入**按需深看**：`POST /api/sense/deep_look`（`sidecar/vlm_client.py`）取窗口内关键帧调本地小 VLM（Qwen3-VL-2B-Instruct Q4_K_M + mmproj，llama-cli 短命子进程），输出标 `model_inference` / 低置信；`GET /models` 返回真实模型/侧耳/重模型锁状态；`POST /release` 释放本进程锁并清理过期/僵尸锁；跨进程互斥锁 `sidecar/heavy_lock.py` 落 `<data>/locks/heavy_model.lock`。**公开版默认深看仍由宿主 `read_image` 承担**，本地 VLM 是纯本地/离线可选增强。**0.3.0 新接入**：跨素材库检索、VLM 复核判断卡（显式请求才触发，独立字段 `vlm_review`，confidence 封顶 low）、高光与剪辑点（纯启发式排序）、流式字幕与抽取式实时纪要、无障碍辅助（前端）——详见「0.3.0 新能力（五项）」。**仍未接入**：音频质量评估；不伪造结果。侧耳离线时音频轨标 `missing` + warnings，不阻塞视觉结果。
 
@@ -43,6 +43,14 @@ sidecar 不可用时，工具返回人可读的 `ERR_SENSE_OFFLINE`（正常加�
 
 0.3.0 面板新增（`client.js`）：检索范围切换「当前素材 / 全部素材库」（全库结果按素材分组、可跳到时间点）；「候选高光」抽屉（preset 三档 + 生成候选高光 + EDL/SRT/MD 导出 + 剪辑点列表）；见微推理台判断卡下方的「VLM 复核」独立分区（需 ≥6 GiB，不盖「已复核」印章）；实时双栏（大字滚动字幕流 `aria-live` + 实时分节纪要，可复制/导出）；抽取式纪要卡片（当前素材）；「画面变化简述稿」抽屉（shots + OCR + objects + 声音事件，勾选并入 deep_look 时标注来源，可复制/导出 txt/vtt）；无障碍字幕模式（见下节）。
 
+## 0.3.1 新内容（2027-01-02）
+
+- **工具总开关**：面板顶栏「工具：开 / 关」胶囊；关 = 逐个调 `ctx.tools.register` 的 disposer，把 24 个工具从 DSH 工具表摘掉（下一轮模型步起不可见），面板与 sidecar 照常；状态落 `<data>/tools-switch.json`（缺省开、原子写、容忍 BOM）。Host 本地路由 `GET/POST /api/our-sense/api/tools-switch`，不走 sidecar。详见下文「工具总开关（0.3.1）」。
+- **VLM 复核判断卡修复（真机成功态 2027-01-02 03:37 / 03:46 各一次）**：① prompt 带上每条 claim 的模态（`[audio]` / `[visual]`），并明确「没有音频输入、纯音频主张一律 `visual_insufficient`」；② 确定性守卫：显式模态非空且不含 `visual` 的主张强制 `visual_insufficient` + 固定依据，不看模型乱判；③ 多条卡缺失逐条行（输出截断/提前停）按 `visual_insufficient` 兜底，不再把整体结论和整段 answer 复制给缺失条目（单条卡保留整体结论映射）；④ 清洗 answer 里混入的提示词回显 / `(truncated)` 残片；⑤ `frame_t` 校正到实际输入帧的最近帧（纯音频条为 null）；⑥ `degraded` 透传；⑦ 逐条输出预算按 claim 数给 `max_out`（`min(1536, max(384, 160+90*n))`），`ctx` 按 prompt 长度 + 图像 token + 输出预算放大（1024 对齐）；⑧ 整体 `verdict` 由逐条汇总（保守顺序：不足 > 冲突 > 一致），不是对 answer 全文做子串匹配。
+- **`micro_probe` 无音轨降级**：无音轨素材 `track_project` 不再整体报 `ERR_AUDIO_DECODE`——视觉 track/projection 照常，`audio` 标 `ok:false / available:false / error / reason`，`align` 标不可用（不伪造数字）；纯音频 `audio_envelope` 模式仍明确报错。
+- **口径更正**：紧内存档 6.64 GiB 实机已验证（2026-12-31 23:02，见 `P9_TIGHT_MEM_REPORT.md`）；准确边界是「6.0–6.2 GiB 极限边缘未测」。工具描述里过期的「面板尚未接入」「≥7 GiB」已改为实际（面板在「观听·见微」页签；内存门 ≥6.0 GiB，6–7 GiB tight 档单帧降载）。
+- **文档**：安装说明书更新到 0.3.1。
+
 ## 0.3.0 新能力（五项）
 
 以下五项均为本地能力，不联网、不新增采集入口；各自边界写在前面，别把启发式当结论。
@@ -78,7 +86,7 @@ sidecar 不可用时，工具返回人可读的 `ERR_SENSE_OFFLINE`（正常加�
 
 ## 内存门（VLM deep_look / 复核共用）
 
-- 默认门槛 `DEFAULT_MIN_AVAIL_GIB = 6.0`（env `SENSE_VLM_MIN_AVAIL_GIB` 可覆盖）。`< 6.0` 返回 `ERR_MEMORY_LOW` 不启动 llama-cli；**6.0–7.0 为紧内存档**：强制单帧、`-c 2048 --image-max-tokens 512`，返回 `memory_tier:"tight"` 与 `degraded:{reason:"low_memory",max_frames:1,ctx:2048,image_max_tokens:512,available_gib}`；≥7.0 为 `normal`、`degraded:null`。6 GiB 档实测尚未做（峰值 RSS 4.2–4.5 GiB，余量约 1.5–1.8 GiB，可能换页）。
+- 默认门槛 `DEFAULT_MIN_AVAIL_GIB = 6.0`（env `SENSE_VLM_MIN_AVAIL_GIB` 可覆盖）。`< 6.0` 返回 `ERR_MEMORY_LOW` 不启动 llama-cli；**6.0–7.0 为紧内存档**：强制单帧、`--image-max-tokens 512`、`-c 2048`（0.3.1 起判断卡复核按 prompt/输出预算放大 ctx），返回 `memory_tier:"tight"` 与 `degraded:{reason:"low_memory",max_frames:1,ctx:<实际>,image_max_tokens:512,available_gib}`；≥7.0 为 `normal`、`degraded:null`。**紧内存档已在 6.64 GiB 可用实机验证**（2026-12-31 23:02，见 `P9_TIGHT_MEM_REPORT.md`）；准确边界：6.64 GiB 验过，**6.0–6.2 GiB 极限边缘未测**（峰值 RSS 4.2–4.5 GiB，余量小，可能换页）。
 - 共用：`deep_look` 与 `sense_judge` 的 `review_with_vlm`（`judge_review.review_card`）走同一个 `vlm_client.deep_look` 入口，同一道内存门 / 重模型锁 / 侧耳忙检；复核 `max_frames` 默认 3，tight 档压到 1 帧。
 
 ## 数据目录
@@ -232,3 +240,12 @@ node <安装目录>/test/test_client_proxy.mjs
 > 可按文件分别用 `-p` 跑（如 `test_vision_singlepass.py` / `test_ear_merged.py` / `test_bootfix.py` / `test_micro_probe.py` / `test_live.py` / 0.3.0 的 `test_library.py` / `test_judge_review.py` / `test_highlights.py` / `test_live_seq.py` / `test_live_minutes.py` / `test_live_notes.py` 等）。
 
 `test_sense.py` 的 E2E 测试会起临时端口 sidecar（临时数据目录，`EAR_PORT` 指向空闲端口走侧耳离线回退）、用 `<tmp>/vision_fixtures/{sync,vfr}.mp4` 与 `<tmp>/objects_fixtures/obj_move.mp4` 跑真实 analyze + window（夹具缺失则 skip；`<tmp>` 见「安装 / 环境变量」）；`AudioMergeTests` 用假侧耳覆盖合流成功 / 偏移换算 / 缺字段 / 离线 / ok:false / 超时。P3 新增 `SenseServerTests` 的 relations/judge 端点测试（ok 结构、裁窗、`media_id` 别名、缺 media → 404 `ERR_MEDIA_NOT_FOUND`、缺/空/非字符串 question → 400 `ERR_BAD_QUESTION`、坏窗口、无证据如实「证据不足」、schema_gate 复验、`reviewed_by_agent=false` 与 `confidence ≤ medium`）；`test_plugin.mjs` 新增 `formatRelationsText` / `formatJudgeText`、参数校验与 `ERR_SENSE_OFFLINE` 断言。P4 新增 `HeavyLockUnitTests`（10：抢/放/心跳/僵尸回收/TTL/不删别人活锁/只清 stale）、`VlmClientUnitTests`（13：选帧、命令参数、UTF-8 `-f` 提示词、解析去回显、rc=0 但 stdout `Error:` 判失败、超时、锁释放、锁忙、内存门、模型缺失、侧耳忙、参数校验）、`EarBusyProbeTests`（4：离线跳过/管线忙/live 忙/空闲）、`DeepLookServerGateTests`（5：模型缺失、内存低、侧耳 pipeline/live 忙、侧耳空闲与离线）；`SenseServerTests` 更新 `/models` `/release` 与 deep_look 参数/锁忙/僵尸锁清理断言，并把 `test_11` 的 VFR objects 断言对齐 hardening 的 PTS 改动（`objects_status="ok"` 取代旧 `skipped_vfr`）。P5 新增 `UiBackendTests`（8：media 列表、timeline+waveform、file Range+鉴权、frame 安全、async+tasks 轮询、config 读写、storage/clear、panic）。P1 集成细节见 `P1_INTEGRATION_REPORT.md`，P1B（objects + 音频合流）实测与限制见 `P1B_REPORT.md`，P3 接线与 E2E 实测见 `P3_WIRING_REPORT.md`，P4 深看/锁/E2E 见 `P4_DEEP_LOOK_REPORT.md`，P5 UI 后端契约/E2E/限制见 `P5_UI_BACKEND_REPORT.md`。
+
+
+## 工具总开关（0.3.1）
+
+- 面板顶栏新增「工具：开 / 关」胶囊（`data-tools-switch`）。**关** = 调 `ctx.tools.register` 返回的 disposer，把 24 个工具（`sense_*` 13 + `ear_*` 11）从 DSH 工具注册表摘掉（下一轮模型步起模型看不到它们）；**开** = 重新注册。面板与 sidecar 不受影响。
+- 状态落 `<data>/tools-switch.json`（`{"enabled": true|false}`，原子写；文件缺失/损坏按开；读取容忍 UTF-8 BOM）；重载/重启后按文件状态决定是否注册。
+- Host 本地路由（不经 sidecar）：`GET /api/our-sense/api/tools-switch` 读状态；`POST` 同源带 `{"enabled": true|false}` 切换（跨源 403、坏 body 400、非 GET/POST 405、控制器未就绪 503）。
+- 与既有开关的区别：「界面冻结」只冻主画布；「全停」(`/api/sense/panic`) 只停活跃任务/清缓冲/停重模型；一代侧耳的总开关只是入口拦截（`PLUGIN_DISABLED`）。只有这是真的把工具从上下文摘掉。
+- 测试：`test/test_tools_switch.mjs`（24 disposer、持久化、BOM、同源/坏 body/405、重载后关状态、再开、卸载清理）+ `test_plugin.mjs` 开关段落 + `test_client_logic.mjs` 胶囊断言。

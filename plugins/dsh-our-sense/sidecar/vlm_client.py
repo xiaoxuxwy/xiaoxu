@@ -402,10 +402,29 @@ def build_prompt(t0, t1, question=None):
     return "\n".join(lines) + "\n"
 
 
-def build_command(paths, frames, prompt_file, ctx=None, tight=False):
+def _ctx_for(frames, tight, prompt_text=None, out_cap=None):
+    """按 prompt 长度 + 图像 token + 输出上限估算 ctx（1024 对齐；默认规则不变）。"""
+    n = len(frames)
+    if tight:
+        base = 2048
+    elif n <= 1:
+        base = 4096
+    elif n <= 3:
+        base = 2048
+    else:
+        base = 4096
+    if out_cap is None:
+        return base
+    img_tok = 512 * max(1, n) if (tight or n >= 2) else 512
+    need = len(prompt_text or "") + img_tok + int(out_cap) + 128
+    return max(base, ((need + 1023) // 1024) * 1024)
+
+
+def build_command(paths, frames, prompt_file, ctx=None, tight=False, max_out=None):
     """构造 llama-cli 参数（不含可执行文件本身）。
 
-    tight=True 时走紧内存档：单帧 + -c 2048 + --image-max-tokens 512（-n 保持 384）。
+    tight=True 时走紧内存档：单帧 + -c 2048 + --image-max-tokens 512（-n 保持 max_tokens()）。
+    max_out：单次调用的输出 token 上限（0.3.1 判断卡复核逐条输出用；默认 max_tokens()）。
     """
     model = os.path.basename(paths["model"])
     n = len(frames)
@@ -418,11 +437,12 @@ def build_command(paths, frames, prompt_file, ctx=None, tight=False):
             ctx = 2048
         else:
             ctx = 4096
+    out_cap = max_tokens() if max_out is None else int(max_out)
     cmd = [
         "-m", paths["model"],
         "--mmproj", paths["mmproj"],
         "-c", str(ctx),
-        "-n", str(max_tokens()),
+        "-n", str(out_cap),
         "-ngl", "auto",
         "--temp", "0",
         "-st",
@@ -536,8 +556,12 @@ def _error_line(stdout):
     return None
 
 
-def deep_look(media_id, t0, t1, question=None, data_dir=None):
-    """按需深看一个时间窗口（同步阻塞，可能 8–20s）。成功返回 dict；失败抛 VlmError。"""
+def deep_look(media_id, t0, t1, question=None, data_dir=None, max_out=None):
+    """按需深看一个时间窗口（同步阻塞，可能 8–20s）。成功返回 dict；失败抛 VlmError。
+
+    max_out（0.3.1，可选）：输出 token 上限；给定时 ctx 会按 prompt 长度/帧数/输出上限
+    自动放大到够用，并反映在 degraded.ctx 里。缺省行为与 0.3.0 完全一致。
+    """
     t_start = time.time()
     if not isinstance(media_id, str) or not SAFE_ID.match(media_id.strip()):
         raise VlmError("媒体 id 不合法：需为以字母数字开头的安全标识（不允许路径分隔符）", "ERR_BAD_ID")
@@ -552,6 +576,10 @@ def deep_look(media_id, t0, t1, question=None, data_dir=None):
     q = question.strip() if isinstance(question, str) else ""
     if len(q) > 2000:
         raise VlmError("question 过长（最多 2000 字）", "ERR_BAD_QUESTION")
+    if max_out is not None:
+        if isinstance(max_out, bool) or not isinstance(max_out, int) or max_out < 1:
+            raise VlmError("max_out 需要是正整数", "ERR_BAD_RANGE")
+        max_out = min(max_out, 4096)
     data_dir = heavy_lock.default_data_dir() if data_dir is None else data_dir
 
     # 1) 内存门（启动前）：不足直接拒，不读时间轴、不启动子进程、不碰锁
@@ -622,7 +650,9 @@ def deep_look(media_id, t0, t1, question=None, data_dir=None):
         prompt_text = build_prompt(v0, v1, q)
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(prompt_text)
-        cmd = [paths["llama_cli"]] + build_command(paths, frames, prompt_file, tight=tight)
+        ctx_used = _ctx_for(frames, tight, prompt_text, max_out)
+        cmd = [paths["llama_cli"]] + build_command(paths, frames, prompt_file, ctx=ctx_used,
+                                                   tight=tight, max_out=max_out)
         try:
             rc, stdout, stderr = _run_cli(cmd, timeout_s())
         except subprocess.TimeoutExpired:
@@ -661,7 +691,7 @@ def deep_look(media_id, t0, t1, question=None, data_dir=None):
             "caveat": CAVEAT,
             "elapsed_ms": elapsed_ms,
             "memory_tier": tier,
-            "degraded": ({"reason": "low_memory", "max_frames": 1, "ctx": 2048,
+            "degraded": ({"reason": "low_memory", "max_frames": 1, "ctx": ctx_used,
                           "image_max_tokens": 512, "available_gib": avail_gib2}
                          if tight else None),
         }

@@ -2744,6 +2744,7 @@ window.__ModuleLoader__.load({
       '.sense-ui-pill:hover{border-color:rgba(52,211,153,0.8)}',
       '.sense-ui-pill .dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}',
       '.sense-ui-pill.is-off{border-color:var(--s-border);background:transparent;color:var(--s-muted)}',
+      '.sense-ui-pill:disabled{opacity:.55;cursor:default}',
       '.sense-brand{font-weight:700;font-size:14px;letter-spacing:.02em;white-space:nowrap}',
       '.sense-brand-badge{font-size:11px;color:var(--s-muted);border:1px solid var(--s-border);border-radius:999px;padding:1px 8px;white-space:nowrap}',
       '.sense-top-right{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
@@ -8907,6 +8908,8 @@ window.__ModuleLoader__.load({
       var stSel = useState(''); var selectedId = stSel[0]; var setSelectedId = stSel[1]
       var stF = useState(null); var focus = stF[0]; var setFocus = stF[1]
       var stPB = useState(false); var panicBusy = stPB[0]; var setPanicBusy = stPB[1]
+      var stTS = useState(null); var toolsSw = stTS[0]; var setToolsSw = stTS[1]
+      var stTSB = useState(false); var toolsSwBusy = stTSB[0]; var setToolsSwBusy = stTSB[1]
       var stN = useState(null); var notice = stN[0]; var setNotice = stN[1]
       var stSeq = useState(0); var sysSeq = stSeq[0]; var setSysSeq = stSeq[1]
       var stAS = useState(0); var analysisSeq = stAS[0]; var setAnalysisSeq = stAS[1]
@@ -8939,6 +8942,17 @@ window.__ModuleLoader__.load({
       }
 
       function refreshSystems() { setSysSeq(function (x) { return x + 1 }) }
+
+      // 工具总开关状态（Host 本地路由 /api/our-sense/api/tools-switch；不经 sidecar）
+      useEffect(function () {
+        var alive = true
+        api('/api/tools-switch').then(function (d) {
+          if (alive) setToolsSw(asObj(d))
+        }).catch(function () {
+          if (alive) setToolsSw({ ok: false })
+        })
+        return function () { alive = false }
+      }, [])
 
       // 系统状态轮询（health / status / models，5s 一次）
       useEffect(function () {
@@ -9070,6 +9084,24 @@ window.__ModuleLoader__.load({
         }).then(function () { setPanicBusy(false) })
       }
 
+      function doToggleTools() {
+        if (toolsSwBusy) return
+        if (toolsSw === null || asObj(toolsSw).ok === false) {
+          // 还没读到/上次读失败：重试拉一次状态，不盲切
+          api('/api/tools-switch').then(function (d) { setToolsSw(asObj(d)) }).catch(function () {})
+          return
+        }
+        var next = asObj(toolsSw).enabled === true ? false : true
+        setToolsSwBusy(true)
+        api('/api/tools-switch', { method: 'POST', body: { enabled: next } }).then(function (d) {
+          var dd = asObj(d)
+          setToolsSw(dd)
+          showNotice('ok', dd.note ? String(dd.note) : (dd.enabled === true ? '工具已开启' : '工具已关闭'))
+        }).catch(function (e) {
+          showNotice('bad', '工具开关失败：' + shortError((e && e.message) || e))
+        }).then(function () { setToolsSwBusy(false) })
+      }
+
       function handleJump(target) {
         var tg = asObj(target)
         if (tg.mediaId) setSelectedId(String(tg.mediaId))
@@ -9091,11 +9123,32 @@ window.__ModuleLoader__.load({
         return h('span', { key: 'pill-' + p.key, className: 'sense-tm-pill' + (p.level ? ' ' + p.level : ''), title: p.title || p.text, 'data-tm': p.key }, kids)
       })
       var senseOk = health.ok === true
+      var toolsSwObj = asObj(toolsSw)
+      var toolsKnown = !!toolsSw && toolsSwObj.ok !== false
+      var toolsOn = toolsKnown && toolsSwObj.enabled === true
+      var toolsPillText = toolsSw === null ? '工具：读取中…' : (!toolsKnown ? '工具：未知' : (toolsOn ? '工具：开' : '工具：关'))
+      var toolsPillTitle = !toolsKnown
+        ? '工具总开关状态没读到（Host 路由 /api/our-sense/api/tools-switch）；点一下重试'
+        : (toolsOn
+            ? '工具总开关：当前 ' + num(toolsSwObj.registered) + ' / ' + num(toolsSwObj.total) + ' 个工具已注册在上下文里。点一下全部注销（下一轮模型步起模型看不到它们）；面板与 sidecar 照常。'
+            : '工具总开关：当前 0 个工具已注册（上下文里没有它们）。点一下重新注册全部工具。')
       var header = h('div', { className: 'sense-cmdbar sense-top', key: 'top' }, [
         h('div', { key: 'brand', className: 'sense-brand' }, '观听·见微'),
         h('span', { key: 'ver', className: 'sense-brand-badge', title: health.error || '服务健康检查' }, health.loading ? '检测中…' : (senseOk ? 'v' + (health.version || '?') : '离线')),
         h('div', { key: 'tm', className: 'sense-tm-row', 'data-telemetry-row': 'true' }, pillEls),
         h('div', { key: 'right', className: 'sense-top-right' }, [
+          h('button', {
+            key: 'tools', type: 'button', role: 'switch', 'aria-checked': toolsOn ? 'true' : 'false',
+            'data-tools-switch': toolsKnown ? (toolsOn ? 'on' : 'off') : 'unknown',
+            className: 'sense-ui-pill' + (toolsOn ? '' : ' is-off'),
+            disabled: toolsSwBusy,
+            title: toolsPillTitle,
+            'aria-label': '工具总开关：' + (toolsKnown ? (toolsOn ? '开' : '关') : '未知'),
+            onClick: doToggleTools,
+          }, [
+            h('span', { key: 'dot', className: 'dot', 'aria-hidden': 'true' }),
+            h('span', { key: 't' }, toolsSwBusy ? '工具：切换中…' : toolsPillText),
+          ]),
           h('button', {
             key: 'panic', type: 'button', className: 'sense-btn sense-btn-danger sense-panic-btn' + (isBusy ? ' is-live' : ''),
             title: '全停：停止活跃任务 / 清缓冲 / 停重模型',

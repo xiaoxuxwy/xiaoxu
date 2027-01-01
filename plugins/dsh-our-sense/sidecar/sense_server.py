@@ -117,7 +117,7 @@ except Exception as _e:  # noqa: BLE001 - 预加载失败不阻断启动；OCR �
     _ORT_PRELOAD_MOD = None
     _ORT_PRELOAD = {"ok": False, "error": "%s: %s" % (type(_e).__name__, _e)}
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 NAME = "dsh-our-sense"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18770
@@ -2600,8 +2600,35 @@ def _probe_trim_result(full, mid):
         align.setdefault("lag_ms", None)
         align.setdefault("peak_corr", None)
         align.setdefault("reliable", False)
+        if align_in.get("ok") is False:
+            align["ok"] = False
+            align["available"] = align_in.get("available", False)
     proj_out = {k: proj.get(k) for k in _PROBE_PROJ_KEYS if k in proj}
     warn_all = full.get("warnings") if isinstance(full.get("warnings"), list) else []
+    audio_out = {
+        "evidence_kind": audio.get("evidence_kind"),
+        "sample_rate": audio.get("sample_rate"),
+        "band_hz": audio.get("band_hz"),
+        "hop_ms": audio.get("hop_ms"),
+        "win_ms": audio.get("win_ms"),
+        "frames": len(audio.get("t") or []),
+        "peak_rms": audio.get("peak_rms"),
+        "peak_t": audio.get("peak_t"),
+        "onset_count": len(onsets_all),
+        "onset_times": onsets,
+        "onset_times_truncated": len(onsets_all) > len(onsets),
+        "active_count": len(active_all),
+        "active_intervals": active,
+        "active_intervals_truncated": len(active_all) > len(active),
+        "threshold": audio.get("threshold"),
+        "truncated": audio.get("truncated"),
+        "warnings": audio.get("warnings") or [],
+    }
+    if audio.get("ok") is False or audio.get("available") is False:
+        audio_out["ok"] = False
+        audio_out["available"] = False
+        audio_out["error"] = audio.get("error")
+        audio_out["reason"] = audio.get("reason") or audio.get("message")
     trimmed = {
         "mode": full.get("mode") or "track_project",
         "evidence_kind": full.get("evidence_kind") or "measured",
@@ -2635,25 +2662,7 @@ def _probe_trim_result(full, mid):
             "seeds": seeds_out,
             "warnings": track.get("warnings") or [],
         },
-        "audio": {
-            "evidence_kind": audio.get("evidence_kind"),
-            "sample_rate": audio.get("sample_rate"),
-            "band_hz": audio.get("band_hz"),
-            "hop_ms": audio.get("hop_ms"),
-            "win_ms": audio.get("win_ms"),
-            "frames": len(audio.get("t") or []),
-            "peak_rms": audio.get("peak_rms"),
-            "peak_t": audio.get("peak_t"),
-            "onset_count": len(onsets_all),
-            "onset_times": onsets,
-            "onset_times_truncated": len(onsets_all) > len(onsets),
-            "active_count": len(active_all),
-            "active_intervals": active,
-            "active_intervals_truncated": len(active_all) > len(active),
-            "threshold": audio.get("threshold"),
-            "truncated": audio.get("truncated"),
-            "warnings": audio.get("warnings") or [],
-        },
+        "audio": audio_out,
         "align": align,
         "projection": proj_out,
         "warnings": warn_all,

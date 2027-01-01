@@ -627,6 +627,46 @@ def audio_envelope(src, t0, t1, band_hz=DEFAULT_BAND_HZ, hop_ms=DEFAULT_HOP_MS,
     }
 
 
+def _audio_unavailable(code, message, t0=None, t1=None, t0_req=None, t1_req=None,
+                       warnings=None):
+    """audio_envelope 无法解码（无音轨 / 无采样）时的降级块。
+
+    track_project 里只有 ERR_AUDIO_DECODE 走这里：视觉照常产出，音频如实标明不可用。
+    不伪造任何量测数字：列表为空、active_intervals=None（表示未量测）；
+    ok=False / available=False / error / reason 供上层与前端辨认。
+    """
+    return {
+        "ok": False,
+        "available": False,
+        "mode": "audio_envelope",
+        "error": str(code),
+        "reason": str(message),
+        "message": str(message),
+        "t0": t0,
+        "t1": t1,
+        "t0_req": t0_req,
+        "t1_req": t1_req,
+        "truncated": False,
+        "truncated_reason": None,
+        "sample_rate": None,
+        "band_hz": None,
+        "hop_ms": None,
+        "win_ms": None,
+        "t": [],
+        "rms": [],
+        "norm": [],
+        "onset_strength": [],
+        "peak_rms": None,
+        "peak_t": None,
+        "onset_times": [],
+        "active_intervals": None,
+        "threshold": None,
+        "limits": {},
+        "warnings": list(warnings or []),
+        "notes": "audio unavailable; no acoustic measurement",
+    }
+
+
 # ---------------------------------------------------------------- 3) track_points
 
 def _load_gray(path: str) -> np.ndarray:
@@ -2220,12 +2260,38 @@ def micro_probe(src_or_media, t0, t1, mode="burst_frames", fps=30, roi=None, ban
         warnings.append("auto seeds used as A=seeds[0], B=seeds[1]; heuristic only - "
                         "pass explicit seed_points (tail=A, body=B) for a physical projection")
     band = DEFAULT_BAND_HZ if band_hz is None else band_hz
-    audio = audio_envelope(src, t0, t1, band_hz=band, hop_ms=hop_ms, win_ms=win_ms,
-                           sample_rate=sample_rate, max_window_s=limits["max_window_s"])
+    audio_unavailable = None
+    try:
+        audio = audio_envelope(src, t0, t1, band_hz=band, hop_ms=hop_ms, win_ms=win_ms,
+                               sample_rate=sample_rate, max_window_s=limits["max_window_s"])
+    except MicroProbeError as e:
+        if e.code != "ERR_AUDIO_DECODE":
+            raise
+        msg = e.message or str(e)
+        aw = ("audio unavailable: %s (%s); visual track/projection continues without "
+              "acoustic measurements" % (e.code, msg))
+        audio_unavailable = (e.code, msg)
+        audio = _audio_unavailable(e.code, msg, t0=burst.get("t0"), t1=burst.get("t1"),
+                                   t0_req=burst.get("t0_req"), t1_req=burst.get("t1_req"),
+                                   warnings=[aw])
+        warnings.append(aw)
     intervals = active_intervals if active_intervals is not None else audio["active_intervals"]
     proj = render_projection(track, audio, out_png=out_dir / "projection.png",
                              rigid_ratio=rigid_ratio, active_intervals=intervals)
-    align = align_lag(audio, track)
+    if audio_unavailable is not None:
+        code, msg = audio_unavailable
+        align = {
+            "ok": False,
+            "available": False,
+            "lag_ms": None,
+            "peak_corr": None,
+            "reliable": False,
+            "hop_ms": None,
+            "reason": "audio unavailable (%s): %s" % (code, msg),
+            "warnings": ["cross-modal lag not computed: audio unavailable"],
+        }
+    else:
+        align = align_lag(audio, track)
 
     lip_res = None
     if lip:
